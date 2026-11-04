@@ -1,0 +1,27 @@
+/* ==========================================================================
+   UI 界面净化 - 侧边栏与菜单精简样式
+   ========================================================================== */
+
+/* 1. 首页左侧侧边栏 - 隐藏不常用本地功能、在线生图与 GPT 对话 */
+#local-nav-toggle,
+#local-nav-group,
+nav > .nav-item[onclick*="'online'"],
+nav > .nav-item[onclick*="'gpt-chat'"],
+nav > div[style*="width:32px"][style*="height:1px"],
+nav > div[style*="height:1px"][style*="margin:8px auto"] {
+    display: none !important;
+}
+
+/* 2. 首页左侧侧边栏底部 - 隐藏版本号与作者署名模块 */
+#project-version-badge,
+.author-box {
+    display: none !important;
+}
+
+/* 3. 画布右键新建菜单 - 隐藏不常用的 ModelScope生成与 RunningHub生成 */
+#createMenu .menu-btn[onclick*="'msgen'"],
+#createMenu .menu-btn[onclick*="'rh'"],
+#linkCreateMenu .menu-btn[onclick*="'msgen'"],
+#linkCreateMenu .menu-btn[onclick*="'rh'"] {
+    display: none !important;
+}

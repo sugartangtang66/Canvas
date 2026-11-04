@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "enabled": true,
+  "provider": "accio-agent",
+  "model": "gpt-image-2",
+  "quality": "auto",
+  "count": 1,
+  "resolution": "2k",
+  "ratio": "square",
+  "customWidth": "",
+  "customHeight": "",
+  "customRatioWidth": "",
+  "customRatioHeight": "",
+  "updatedAt": 1791339823942
+}

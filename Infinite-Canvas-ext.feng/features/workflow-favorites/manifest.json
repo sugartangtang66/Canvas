@@ -1,0 +1,8 @@
+{
+  "name": "workflow-favorites",
+  "displayName": "工作流收藏夹与跨画布插入",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "选中节点一键收藏为可复用工作流，并在任意画布平移插入，自动重映射节点 ID 避免冲突。",
+  "targets": ["canvas.html", "smart-canvas.html"]
+}

@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "provider": {
+    "id": "mxapi",
+    "name": "GPT/Nano-MX",
+    "base_url": "https://open.mxapi.org",
+    "api_key": "",
+    "enabled": true,
+    "primary": false,
+    "image_request_mode": "openai",
+    "image_edit_route": "general",
+    "model_order": [
+      "v2-nano2",
+      "v2-nano-pro",
+      "v2-nano2-lite",
+      "v2-gpt-image-2"
+    ]
+  },
+  "models": {
+    "v2-nano2": {
+      "id": "v2-nano2",
+      "name": "Nano Banana 2",
+      "kind": "image",
+      "enabled": true,
+      "base_url": "",
+      "api_key": "",
+      "submit_path": "/api/v2/nano2",
+      "task_path": "/api/v2/nano/task",
+      "request": {
+        "mode": "image_size",
+        "prompt_key": "prompt",
+        "image_size_key": "image_size",
+        "aspect_ratio_key": "aspect_ratio",
+        "quality_key": "",
+        "reference_images_key": "reference_images",
+        "reference_transport": "public-or-upload",
+        "reference_limit": 20
+      },
+      "defaults": {
+        "image_size": "1K",
+        "aspect_ratio": "1:1",
+        "quality": ""
+      },
+      "extra_body": {},
+      "notes": "Migrated from legacy MX-API provider"
+    },
+    "v2-nano-pro": {
+      "id": "v2-nano-pro",
+      "name": "Nano Banana Pro",
+      "kind": "image",
+      "enabled": true,
+      "base_url": "",
+      "api_key": "",
+      "submit_path": "/api/v2/nano-pro",
+      "task_path": "/api/v2/nano/task",
+      "request": {
+        "mode": "image_size",
+        "prompt_key": "prompt",
+        "image_size_key": "image_size",
+        "aspect_ratio_key": "aspect_ratio",
+        "quality_key": "",
+        "reference_images_key": "reference_images",
+        "reference_transport": "public-or-upload",
+        "reference_limit": 20
+      },
+      "defaults": {
+        "image_size": "1K",
+        "aspect_ratio": "1:1",
+        "quality": ""
+      },
+      "extra_body": {},
+      "notes": "Migrated from legacy MX-API provider"
+    },
+    "v2-nano2-lite": {
+      "id": "v2-nano2-lite",
+      "name": "Nano Banana 2 Lite",
+      "kind": "image",
+      "enabled": true,
+      "base_url": "",
+      "api_key": "",
+      "submit_path": "/api/v2/nano2-lite",
+      "task_path": "/api/v2/nano/task",
+      "request": {
+        "mode": "image_size",
+        "prompt_key": "prompt",
+        "image_size_key": "image_size",
+        "aspect_ratio_key": "aspect_ratio",
+        "quality_key": "",
+        "reference_images_key": "reference_images",
+        "reference_transport": "public-or-upload",
+        "reference_limit": 10
+      },
+      "defaults": {
+        "image_size": "1K",
+        "aspect_ratio": "1:1",
+        "quality": ""
+      },
+      "extra_body": {},
+      "notes": "Migrated from legacy MX-API provider"
+    },
+    "v2-gpt-image-2": {
+      "id": "v2-gpt-image-2",
+      "name": "GPT Image 2",
+      "kind": "image",
+      "enabled": true,
+      "base_url": "",
+      "api_key": "",
+      "submit_path": "/api/v2/gpt-image-2",
+      "task_path": "/api/v2/gpt-image/task",
+      "request": {
+        "mode": "resolution",
+        "prompt_key": "prompt",
+        "image_size_key": "resolution",
+        "aspect_ratio_key": "aspect_ratio",
+        "quality_key": "quality",
+        "reference_images_key": "reference_images",
+        "reference_transport": "public-or-upload",
+        "reference_limit": 20
+      },
+      "defaults": {
+        "image_size": "1K",
+        "aspect_ratio": "1:1",
+        "quality": "auto"
+      },
+      "extra_body": {},
+      "notes": "Migrated from legacy MX-API provider"
+    }
+  }
+}

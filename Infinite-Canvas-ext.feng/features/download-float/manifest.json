@@ -1,0 +1,8 @@
+{
+  "name": "download-float",
+  "displayName": "图片与视频单卡悬浮下载",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "在画布输出块及 IMAGE 输入节点上提供右下角悬浮单图/单视频直接下载按钮，并隐藏同事的重复批量下载入口。",
+  "targets": ["canvas.html", "smart-canvas.html"]
+}

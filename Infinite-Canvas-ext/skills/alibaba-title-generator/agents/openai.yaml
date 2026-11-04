@@ -1,0 +1,7 @@
+interface:
+  display_name: "Alibaba Title Generator"
+  short_description: "Generate Alibaba titles and keyword-intro copy"
+  default_prompt: "Use $alibaba-title-generator to generate Alibaba.com titles and keyword-intro copy under strict character limits."
+policy:
+  allow_implicit_invocation: true
+

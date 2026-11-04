@@ -1,0 +1,17 @@
+/* Colleague-Guard UI suppression rules */
+.output-select-toggle,
+.output-select-check,
+[data-output-select-node],
+[data-output-select-url],
+.output-reference-pin,
+[data-output-reference-url],
+.output-download,
+#canvasResultSelectionToolbar,
+#smartResultSelectionToolbar,
+[data-result-selection-download],
+[data-smart-result-download],
+[data-canvas-ext-download-settings] {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}

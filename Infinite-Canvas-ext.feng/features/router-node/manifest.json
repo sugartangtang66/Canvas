@@ -1,0 +1,8 @@
+{
+  "name": "router-node",
+  "displayName": "路由中转节点",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "提供画布路由中转站节点，将连入的图片/视频/文案存为快照并多路分流供给下游生成节点。",
+  "targets": ["canvas.html"]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "video-clip",
+  "displayName": "视频剪辑器与多段切分",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "专业剪辑软件交互式的视频剪辑弹窗（C键切分、Delete剔除、Ctrl+Z撤回、逐帧定位），结合 ffmpeg 高精度后台异步切分并回写画布。",
+  "targets": ["canvas.html", "smart-canvas.html"]
+}

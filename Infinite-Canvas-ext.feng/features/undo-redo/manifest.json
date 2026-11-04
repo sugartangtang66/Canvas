@@ -1,0 +1,8 @@
+{
+  "name": "undo-redo",
+  "displayName": "撤销重做与步数配置",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "提供完整的 Redo（Ctrl+Y / Ctrl+Shift+Z）重做栈与可调撤销历史步数（10~300步）及工具栏状态指示。",
+  "targets": ["canvas.html", "smart-canvas.html"]
+}

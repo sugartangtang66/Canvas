@@ -1,0 +1,8 @@
+{
+  "name": "multicopy",
+  "displayName": "多选 Alt 拖拽复制",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "经典画布多选节点时，按住 Alt 键拖拽即可整体深拷贝所有选中节点及内部连接并平移跟随。",
+  "targets": ["canvas.html"]
+}

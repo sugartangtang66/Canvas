@@ -1,0 +1,8 @@
+{
+  "name": "trash-display-fix",
+  "displayName": "回收站卡片文件名显示修复",
+  "version": "1.0.0",
+  "description": "修复回收站卡片在 Flex 布局下因双重 margin-top: auto 导致文件名容器被压缩为 0px 的问题，恢复文件名正常显示与排版对齐。",
+  "enabled": true,
+  "targets": ["canvas-list.html"]
+}

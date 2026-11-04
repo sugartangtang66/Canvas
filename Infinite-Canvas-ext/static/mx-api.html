@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MX API 配置</title>
+  <link rel="stylesheet" href="/custom/mx-api-config.css">
+  <script src="/static/vendor/js/lucide.js"></script>
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div>
+        <h1>MX API 配置</h1>
+        <p>独立配置层。共享配置和每个模型分开保存，避免互相覆盖。</p>
+      </div>
+      <div class="actions">
+        <button id="reloadBtn" type="button" class="btn"><i data-lucide="rotate-ccw"></i><span>重载</span></button>
+        <button id="reseedBtn" type="button" class="btn ghost"><i data-lucide="download"></i><span>重新迁移</span></button>
+        <button id="saveAllBtn" type="button" class="btn primary"><i data-lucide="save"></i><span>保存全部</span></button>
+      </div>
+    </header>
+
+    <div id="statusBar" class="status">正在加载 MX 配置...</div>
+
+    <main class="stack">
+      <section class="panel">
+        <div class="section-head">
+          <div>
+            <h2>共享配置</h2>
+            <p>这部分只放 MX 公共入口，不把模型字段混在一起。</p>
+          </div>
+          <button id="saveProviderBtn" type="button" class="btn"><i data-lucide="save"></i><span>保存共享配置</span></button>
+        </div>
+        <div class="grid">
+          <label class="field span-2">
+            <span>名称</span>
+            <input data-provider-field="name" type="text" placeholder="MX-API">
+          </label>
+          <label class="field">
+            <span>基础地址</span>
+            <input data-provider-field="base_url" type="text" placeholder="https://open.mxapi.org">
+          </label>
+          <label class="field">
+            <span>API Key</span>
+            <input data-provider-field="api_key" type="password" placeholder="留空表示继续使用现有配置">
+          </label>
+          <label class="field">
+            <span>图片模式</span>
+            <select data-provider-field="image_request_mode">
+              <option value="openai">OpenAI</option>
+              <option value="openai-json">OpenAI JSON</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>图片编辑路由</span>
+            <select data-provider-field="image_edit_route">
+              <option value="general">general</option>
+              <option value="edit">edit</option>
+            </select>
+          </label>
+          <label class="field span-2">
+            <span>模型顺序</span>
+            <input data-provider-field="model_order_text" type="text" placeholder="v2-nano2, v2-nano-pro, v2-nano2-lite, v2-gpt-image-2">
+          </label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <div>
+            <h2>预览输入</h2>
+            <p>用于检查参考图是否会被准确转换成请求体里的 `reference_images`。</p>
+          </div>
+          <div class="actions compact">
+            <button id="previewAllBtn" type="button" class="btn ghost"><i data-lucide="scan-search"></i><span>预览当前模型</span></button>
+            <button id="addModelBtn" type="button" class="btn"><i data-lucide="plus"></i><span>新增模型</span></button>
+          </div>
+        </div>
+        <div class="grid">
+          <label class="field span-2">
+            <span>Prompt</span>
+            <textarea id="previewPrompt" rows="3" placeholder="输入预览提示词"></textarea>
+          </label>
+          <label class="field">
+            <span>Size</span>
+            <input id="previewSize" type="text" placeholder="1K / 1024x1024">
+          </label>
+          <label class="field">
+            <span>Quality</span>
+            <input id="previewQuality" type="text" placeholder="auto / high / medium">
+          </label>
+          <label class="field span-2">
+            <span>参考图</span>
+            <textarea id="previewRefs" rows="3" placeholder="每行一个 URL，支持本地路径、assets 路径或 http(s) URL"></textarea>
+          </label>
+          <label class="field">
+            <span>解析参考图</span>
+            <label class="toggle" style="padding-top: 8px;">
+              <input id="resolveRefs" type="checkbox">
+              <span>需要时上传本地图</span>
+            </label>
+          </label>
+        </div>
+        <pre id="previewOutput" class="preview"></pre>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <div>
+            <h2>模型列表</h2>
+            <p>每个模型独立维护 submit_path、task_path、请求字段和额外参数。</p>
+          </div>
+        </div>
+        <div id="modelList" class="model-list"></div>
+      </section>
+    </main>
+  </div>
+  <script src="/custom/mx-api-config.js"></script>
+</body>
+</html>

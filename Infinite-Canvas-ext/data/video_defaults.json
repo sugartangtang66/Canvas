@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "enabled": true,
+  "provider": "runninghub",
+  "model": "xai/grok-imagine/image-to-video-channel-low-price-v1.5",
+  "duration": 6,
+  "aspectRatio": "9:16",
+  "resolution": "720p",
+  "enhancePrompt": false,
+  "enableUpsample": false,
+  "watermark": false,
+  "cameraFixed": false,
+  "generateAudio": false,
+  "useFrameRoles": false,
+  "multimodal": false,
+  "updatedAt": 1785231012970
+}

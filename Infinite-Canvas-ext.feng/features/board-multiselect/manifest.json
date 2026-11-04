@@ -1,0 +1,8 @@
+{
+  "name": "board-multiselect",
+  "displayName": "列表管理页框选与批量操作",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "在画布存档管理列表页（canvas-list.html）支持 Ctrl/Cmd 框选、点选、批量移动至项目文件夹、批量删除与撤销。",
+  "targets": ["canvas-list.html"]
+}

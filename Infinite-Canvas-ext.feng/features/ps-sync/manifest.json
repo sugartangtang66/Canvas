@@ -1,0 +1,8 @@
+{
+  "name": "ps-sync",
+  "displayName": "Photoshop 双向联动与打开",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "画布与 Photoshop 双向联动：本机直接唤起 PS 打开原图、UXP 桥接以及半自动同步回写画布。",
+  "targets": ["canvas.html", "smart-canvas.html"]
+}

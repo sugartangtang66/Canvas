@@ -1,0 +1,8 @@
+{
+  "name": "folder-sort",
+  "displayName": "侧边栏项目文件夹拖拽排序",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "在画布存档列表页（canvas-list.html）侧边栏，按住项目文件夹上下拖拽即可重排顺序并自动保存持久化。",
+  "targets": ["canvas-list.html"]
+}

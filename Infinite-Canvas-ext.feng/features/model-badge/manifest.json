@@ -1,0 +1,8 @@
+{
+  "name": "model-badge",
+  "displayName": "大图预览输出模型徽标",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "在大图预览（outputLightbox）左上角的分辨率/耗时徽标后追加生成所用模型名称（如 3072x5504 | 37s | qwen-image）。",
+  "targets": ["canvas.html", "smart-canvas.html"]
+}

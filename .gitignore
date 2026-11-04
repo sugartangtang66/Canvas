@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Node
+node_modules/
+
+# Build / dist
+dist/
+build/
+out/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# IDE
+.idea/
+.vscode/
+*.suo
+
+# Env & Keys
+.env
+.env.*
+*.env
+api.env
+
+# Large archives, downloads, and media
+Infinite-Canvas/
+Canvas-Downloads/
+backups/
+temp/
+verification/
+api测试/
+*.png
+*.jpg
+*.jpeg
+*.mp4
+*.gif
+*.webp
+*.zip
+*.tar
+*.gz
+Infinite-Canvas-ext.feng/data/ps-open/
+Infinite-Canvas-ext/data/api.env

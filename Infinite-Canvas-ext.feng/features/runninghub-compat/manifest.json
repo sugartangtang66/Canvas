@@ -1,0 +1,7 @@
+{
+  "name": "runninghub-compat",
+  "displayName": "RunningHub 国内 LLM 兼容层",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "解决 RunningHub LLM 调用报余额不足问题，运行时自动路由至国内可用端点及 qwen 模型。"
+}

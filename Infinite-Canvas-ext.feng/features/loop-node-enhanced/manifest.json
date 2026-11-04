@@ -1,0 +1,8 @@
+{
+  "name": "loop-node-enhanced",
+  "displayName": "循环节点级联生图智能增强",
+  "version": "1.0.0",
+  "description": "优化循环节点到下游生图节点的图片输入优先级，自动隔离残留历史图片，注入循环轮次防重放标头，并提供平滑并发保护。",
+  "enabled": true,
+  "targets": ["canvas.html", "smart-canvas.html"]
+}

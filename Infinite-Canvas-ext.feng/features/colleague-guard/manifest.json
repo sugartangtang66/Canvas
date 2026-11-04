@@ -1,0 +1,7 @@
+{
+  "name": "colleague-guard",
+  "displayName": "同事功能治理与冲突拦截",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "治理并过滤同事插件中卡顿、冲突或冗余的脚本，恢复官方稳定串行生成，并保留复制画布输出。"
+}

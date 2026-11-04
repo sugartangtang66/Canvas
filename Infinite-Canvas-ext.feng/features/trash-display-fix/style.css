@@ -1,0 +1,52 @@
+/* ============================================================
+   Infinite-Canvas 回收站卡片文件名显示与布局优化
+   ============================================================ */
+
+/* 1. 卡片基础容器：优化最小高度与间距 */
+.ws-trash-card {
+  min-height: 168px;
+  gap: 10px;
+  padding: 14px;
+}
+
+/* 2. 标题容器：解除 flex 压缩，保障高度，规范 1~2 行折行与省略 */
+.ws-trash-card .ws-card-title {
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+  min-height: 20px !important;
+  max-height: 42px !important;
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  line-height: 1.4 !important;
+  color: var(--text, #151922) !important;
+  overflow: hidden !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 2 !important;
+  -webkit-box-orient: vertical !important;
+  word-break: break-all !important;
+  margin: 0 !important;
+}
+
+/* 3. 所属项目与时间条：解除 margin-top: auto，紧跟标题下方 */
+.ws-trash-card .ws-card-meta {
+  margin-top: 0 !important;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+}
+
+/* 4. 操作按钮栏：保持稳定吸底 */
+.ws-trash-card .ws-card-actions {
+  margin-top: auto !important;
+  padding-top: 4px;
+}
+
+/* 5. 彻底删除确认面板：保持吸底 */
+.ws-trash-card.confirming .ws-trash-confirm {
+  margin-top: auto !important;
+}
+
+/* 6. 暗色模式兼容 */
+.theme-dark .ws-trash-card .ws-card-title,
+.studio-theme-dark .ws-trash-card .ws-card-title {
+  color: var(--text, #f4f7fb) !important;
+}

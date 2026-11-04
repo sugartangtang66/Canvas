@@ -1,0 +1,8 @@
+{
+  "name": "cascade-fix",
+  "displayName": "官方串行级联运行保障与修复",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "确保普通生成节点（API/ComfyUI/LLM/Video等）的一键串行级联运行顺畅稳定，防止事件拦截与状态卡死。",
+  "targets": ["canvas.html", "smart-canvas.html"]
+}

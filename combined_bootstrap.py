@@ -55,4 +55,9 @@ if os.path.isfile(_tk_bootstrap_path):
 else:
     _load_bootstrap("colleague_ext_bootstrap", os.path.join(COLLEAGUE_EXT, "ext_bootstrap.py"))
 # 2) User's feng plugin group (/feng static, video-clip API, canvas injection).
-_load_bootstrap("feng_ext_bootstrap", os.path.join(FENG_EXT, "ext_bootstrap.py"))
+disable_feng = os.environ.get("DISABLE_FENG_EXT", "").strip().lower() in ("1", "true", "yes")
+if not disable_feng:
+    _load_bootstrap("feng_ext_bootstrap", os.path.join(FENG_EXT, "ext_bootstrap.py"))
+else:
+    print("[CombinedBootstrap] 环境变量 DISABLE_FENG_EXT=1 已生效，已禁用 feng 插件组，仅运行同事插件。")
+

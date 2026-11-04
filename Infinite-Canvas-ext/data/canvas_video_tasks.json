@@ -1,4 +1,45 @@
 {
   "version": 1,
-  "tasks": []
+  "tasks": [
+    {
+      "task_id": "canvas_video_34350392d13047988bc879b941d2957b",
+      "status": "failed",
+      "provider_id": "custom-api-20",
+      "model": "grok-imagine-video-1.5-lite",
+      "context": {
+        "canvas_id": "ce61064ec6ba4222b7dd843e313bff27",
+        "node_id": "vid_edff4fb0b1373_1792827407301",
+        "output_ids": [
+          "out_8521f44b6d518_1792827955409"
+        ],
+        "target_id": ""
+      },
+      "result": {},
+      "error": "上游视频接口返回了网页 HTML，而不是 JSON（状态 200）。\n\n这通常表示 API 设置里的 Base URL 指到了第三方聚合平台的管理后台/网页入口，或该平台不支持当前视频接口路径。请确认 Base URL 是接口地址，例如以 /v1 结尾的 OpenAI 兼容地址，并确认该平台实际支持视频生成端点。\n\n原始响应：<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"UTF-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n    <meta name=\"google\" content=\"notranslate\" />\n\n    <!-- Primary Meta Tags -->\n    <title>New API</title>\n    <meta name=\"title\" content=\"New API\" />\n    <meta\n      name=\"description\"\n      content=\"Unified AI API gateway and admin dashboard.\"\n    />\n\n    <meta name=\"theme-color\" content=\"#fff\" />\n    <!-- Resolve the theme before first paint so t",
+      "created_at": 1793378933469,
+      "updated_at": 1793378962500,
+      "final_status": "",
+      "canvas_recovered_at": 1793378962465
+    },
+    {
+      "task_id": "canvas_video_7be70638655144a183537f8b55ff9f54",
+      "status": "failed",
+      "provider_id": "accio-agent",
+      "model": "video_auto",
+      "context": {
+        "canvas_id": "ce61064ec6ba4222b7dd843e313bff27",
+        "node_id": "vid_edff4fb0b1373_1792827407301",
+        "output_ids": [
+          "out_8521f44b6d518_1792827955409"
+        ],
+        "target_id": ""
+      },
+      "result": {},
+      "error": "Accio Agent bridge rejected the request (HTTP 500, /api/video/generate): Upstream HTTP 400: {\"error\":{\"code\":\"InputImageSensitiveContentDetected.PrivacyInformation\",\"message\":\"The request failed because the input image 'content[1]' may contain real person. Request id: 02179336034629576e706cca72a7c4abc35179fe35310d86b61aa\",\"param\":\"\",\"type\":\"BadRequest\"}}",
+      "created_at": 1793360336047,
+      "updated_at": 1793360350560,
+      "final_status": "",
+      "canvas_recovered_at": 1793360350533
+    }
+  ]
 }

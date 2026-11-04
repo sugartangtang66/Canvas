@@ -81,7 +81,7 @@ if not defined CANVAS_EXT_EDGE_PROFILE set "CANVAS_EXT_EDGE_PROFILE=%LocalAppDat
 start /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 3; Start-Process -FilePath '%EDGE_EXE%' -ArgumentList @('--user-data-dir=%CANVAS_EXT_EDGE_PROFILE%', '--unsafely-treat-insecure-origin-as-secure=%CANVAS_EXT_SECURE_ORIGIN%', '--new-window', '%CANVAS_EXT_BROWSER_URL%')"
 
 :start_server
-"%PYEXE%" -m uvicorn ext_bootstrap:app --host 0.0.0.0 --port %CANVAS_EXT_PORT% --ws-ping-interval 20
+"%PYEXE%" -m uvicorn services.tk.tk_bootstrap:app --host 0.0.0.0 --port %CANVAS_EXT_PORT% --ws-ping-interval 20
 
 echo.
 echo Server stopped.

@@ -63,8 +63,11 @@ def _resolution(value: Any, provider: str, model: str, fallback: str = "1k") -> 
     if resolution not in RESOLUTION_VALUES:
         resolution = fallback
     if provider.lower() in ACCIO_AGENT_PROVIDER_IDS:
-        allowed = {"1k", "2k", "4k", "custom"} if model.lower() == "gpt-image-2" else {"1k", "2k"}
-        if resolution == "4k" and "4k" not in allowed:
+        # Current Accio image routes take explicit pixel dimensions for every
+        # catalog tier. 4K is not a native resolution tier; custom dimensions
+        # are normalized to 1K/2K by the request adapter.
+        allowed = {"1k", "2k", "custom"}
+        if resolution == "4k":
             return "2k"
         if resolution not in allowed:
             return "1k"

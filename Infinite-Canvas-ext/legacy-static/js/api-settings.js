@@ -784,7 +784,7 @@ function updateProtocolFromInput(){
     const item = provider();
     if(!item || !protocolInput || item.id === 'modelscope' || item.id === 'runninghub' || item.id === 'volcengine' || item.id === 'jimeng' || item.id === 'codex' || item.id === 'mxapi') return;
     const value = String(protocolInput.value || 'openai').toLowerCase();
-    item.protocol = ['openai', 'apimart', 'gemini', 'volcengine', 'runninghub', 'jimeng', 'codex', 'mxapi'].includes(value) ? value : 'openai';
+    item.protocol = ['openai', 'apimart', 'gemini', 'grok', 'volcengine', 'runninghub', 'jimeng', 'codex', 'mxapi'].includes(value) ? value : 'openai';
     if(['jimeng', 'codex'].includes(item.protocol)) item.base_url = '';
     document.body.classList.toggle('show-jimeng', item.protocol === 'jimeng');
     document.body.classList.toggle('show-codex', item.protocol === 'codex');
@@ -2750,7 +2750,7 @@ function applyDetectedImageRequestMode(mode){
 function applyDetectedProtocol(protocol){
     const item = provider();
     const detected = String(protocol || '').toLowerCase();
-    if(!item || !protocolInput || !['openai', 'apimart', 'gemini', 'volcengine', 'runninghub', 'jimeng', 'codex', 'mxapi'].includes(detected)) return false;
+    if(!item || !protocolInput || !['openai', 'apimart', 'gemini', 'grok', 'volcengine', 'runninghub', 'jimeng', 'codex', 'mxapi'].includes(detected)) return false;
     if(String(protocolInput.value || '').toLowerCase() === detected && String(item.protocol || '').toLowerCase() === detected) return false;
     protocolInput.value = detected;
     item.protocol = detected;
@@ -2854,7 +2854,7 @@ async function probeAsync(){
         const detectedProtocol = String(data.protocol || '').toLowerCase();
         const isAsync = data.ok === true && detectedProtocol === 'apimart';
         const isOpenAiCompat = data.ok === true && detectedProtocol === 'openai';
-        const keepManualProtocol = ['gemini', 'volcengine', 'jimeng', 'codex', 'mxapi'].includes(currentProtocol);
+        const keepManualProtocol = ['gemini', 'grok', 'volcengine', 'jimeng', 'codex', 'mxapi'].includes(currentProtocol);
         if(protocolInput && !keepManualProtocol){
             applyDetectedProtocol(detectedProtocol || (isAsync ? 'apimart' : 'openai'));
         }
@@ -2881,7 +2881,7 @@ async function probeAsync(){
                 <pre style="margin-top:6px;padding:10px 12px;border-radius:10px;background:var(--soft);border:1px solid var(--line-2);font-size:10.5px;font-family:ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all;color:var(--text);max-height:200px;overflow:auto">${escapeHtml(rawJson)}</pre>
             </details>`);
     } catch(e){
-        const keepManualProtocol = ['gemini', 'volcengine', 'jimeng', 'codex', 'mxapi'].includes(String(protocolInput?.value || item.protocol || '').toLowerCase());
+        const keepManualProtocol = ['gemini', 'grok', 'volcengine', 'jimeng', 'codex', 'mxapi'].includes(String(protocolInput?.value || item.protocol || '').toLowerCase());
         if(protocolInput && !keepManualProtocol){ protocolInput.value = 'openai'; protocolInput.dispatchEvent(new Event('change')); }
         const suffix = keepManualProtocol ? '，已保留当前手动选择的协议' : '，协议已设为 OpenAI 兼容';
         showVerifyResult(`<div style="font-size:11px;font-weight:800;color:#b45309">⚠ ${escapeHtml(e.message || String(e))}${suffix}</div>`);
@@ -3266,27 +3266,48 @@ function selectProvider(id){
     selectedId = id;
     renderEditor();
 }
-function addProvider(){
+async function addProvider(){
     recommendInlineOpen = false;
     syncRecommendView();
     renderRecommendApi();
     syncEditor();
-    let id = 'custom-api';
-    let index = 2;
-    while(providers.some(item => item.id === id)) id = `custom-api-${index++}`;
+    // Provider IDs are durable key slots. Ask the server for a never-reused ID.
+    let id = '';
+    try {
+        const response = await fetch('/api/providers/next-id', {cache:'no-store'});
+        if(response.ok) id = String((await response.json()).id || '').trim();
+    } catch(_) {
+        // Older running Canvas processes do not have the allocator route.
+    }
+    if(!id){
+        // Keep add usable across a rolling restart and avoid any historic key slot.
+        const random = (window.crypto?.randomUUID?.() || Math.random().toString(36).slice(2)).replace(/[^a-z0-9]/gi, '').slice(-10);
+        id = `custom-api-${Date.now().toString(36)}-${random}`.toLowerCase();
+    }
+    if(!id || providers.some(item => item.id === id)) {
+        setStatus('?? API ?? ID ??????');
+        return;
+    }
     providers.push({id, name:'API', base_url:'', protocol:'openai', image_request_mode:'openai', image_edit_route:'general', image_generation_endpoint:'', image_edit_endpoint:'', enabled:true, primary:false, image_models:[], chat_models:[], video_models:[], has_key:false, key_preview:''});
     selectedId = id;
     renderEditor();
 }
-function deleteProvider(){
+async function deleteProvider(){
     const item = provider();
     if(!item) return;
-    if(isFixedProvider(item)){ alert(tr('api.defaultNoDelete') || '默认平台不能删除'); return; }
+    if(isFixedProvider(item)){ alert(tr('api.defaultNoDelete') || '????????'); return; }
     if(providers.length <= 1){ alert(tr('api.keepOne')); return; }
-    providers = providers.filter(p => p.id !== item.id);
+    const deletedId = item.id;
+    const previousProviders = providers;
+    providers = providers.filter(p => p.id !== deletedId);
     selectedId = providers[0]?.id || '';
     renderEditor();
-    saveProviders();
+    const saved = await saveProviders();
+    if(!saved){
+        providers = previousProviders;
+        selectedId = deletedId;
+        renderEditor();
+    }
 }
 async function saveRhKeyOnly(kind){
     const item = provider();
@@ -3436,7 +3457,7 @@ async function saveProviders(){
             ? 'jimeng'
             : item.id === 'codex'
             ? 'codex'
-            : ['openai', 'apimart', 'gemini', 'volcengine', 'runninghub', 'jimeng', 'codex'].includes(String(item.protocol || '').toLowerCase()) ? String(item.protocol).toLowerCase() : 'openai';
+            : ['openai', 'apimart', 'gemini', 'grok', 'volcengine', 'runninghub', 'jimeng', 'codex'].includes(String(item.protocol || '').toLowerCase()) ? String(item.protocol).toLowerCase() : 'openai';
         item.image_request_mode = normalizeImageRequestMode(
             item.id === 'modelscope' || item.id === 'runninghub' || item.id === 'volcengine' || item.id === 'jimeng' || item.id === 'codex' || item.id === 'mxapi'
                 ? 'openai'

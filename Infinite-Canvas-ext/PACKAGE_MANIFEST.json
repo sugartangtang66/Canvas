@@ -1,0 +1,58 @@
+{
+  "package_name": "Infinite-Canvas-ext-configured-slim-20261030-v10",
+  "built_from": "E:\\Works\\Canvas\\Infinite-Canvas-ext",
+  "layout": "Extract beside the upstream Infinite-Canvas directory; launch with the parent startup batch file.",
+  "active_provider_definitions": 17,
+  "configuration": [
+    "api_providers.json",
+    "api_provider_ids.json",
+    "mx_api.json",
+    "online_defaults.json",
+    "video_defaults.json"
+  ],
+  "credentials": "API key slots are blank; no source-machine secrets are included.",
+  "runtime_state_excluded": [
+    "uploads",
+    "publish jobs",
+    "task history",
+    "diagnostic logs",
+    "server logs",
+    "cache",
+    "tests",
+    "docs",
+    "migration backups"
+  ],
+  "required_upstream": "../Infinite-Canvas with its bundled CPython runtime",
+  "active_provider_ids": [
+    "modelscope",
+    "runninghub",
+    "volcengine",
+    "accio-agent",
+    "custom-api-3",
+    "custom-api-6",
+    "custom-api-5",
+    "custom-api-7",
+    "custom-api",
+    "custom-api-2",
+    "custom-api-4",
+    "custom-api-8",
+    "custom-api-9",
+    "custom-api-10",
+    "custom-api-11",
+    "custom-api-13",
+    "custom-api-14"
+  ],
+  "restored_config_profiles": [
+    "BBLABU",
+    "legacy MX-API alias",
+    "HH-GROK",
+    "XK-GROK",
+    "MySeed/Seedance",
+    "XL-API",
+    "Grok Chat",
+    "AIXORAS",
+    "Ener-Wan",
+    "Wan"
+  ],
+  "deployment": "Extract Infinite-Canvas-ext beside the existing Infinite-Canvas upstream folder."
+}

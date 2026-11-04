@@ -375,7 +375,7 @@ let settings = {
     videoProvider:'',
     videoModel:'',
     videoDuration:5,
-    videoAspect:'16:9',
+    videoAspect:'',
     videoResolution:'',
     videoEnhancePrompt:false,
     videoEnableUpsample:false,
@@ -2460,14 +2460,18 @@ const ACCIO_MODEL_ALIASES = {
     commandVideoGenerate: '商品视频'
 };
 const ACCIO_AGENT_MODEL_ALIASES = {
-    'gpt-image-2': 'gpt-image-2',
-    'gemini-3.1-flash-image': 'Gemini 3.1 Flash Image',
-    'gemini-3-pro-image': 'Gemini 3 Pro Image（复杂构图）',
-    'veo-3.1-fast-generate-001': 'Veo 3.1 Fast 图生视频',
-    'happyhorse-1.0-t2v': 'HappyHorse 文生视频',
-    'happyhorse-1.0-i2v': 'HappyHorse 图生视频',
-    'happyhorse-1.0-r2v': 'HappyHorse 参考图生视频',
-    'happyhorse-1.0-video-edit': 'HappyHorse 视频编辑'
+    'auto': '图片自动路由',
+    'image_standard': '图片标准',
+    'image_pro': '图片专业',
+    'image_ultra': '图片超清',
+    'video_auto': '视频自动路由',
+    'video_standard': '视频标准',
+    'video_pro': '视频专业',
+    'video_ultra': '视频超清',
+    'happyhorse-1.0-video-edit': 'HappyHorse 视频编辑（兼容）',
+    'gpt-image-2': '旧模型标识（自动映射）',
+    'gemini-3.1-flash-image': '旧模型标识（自动映射）',
+    'gemini-3-pro-image': '旧模型标识（自动映射）'
 };
 const ACCIO_AGENT_IMAGE_RATIO_MAP = {
     square:'1:1', portrait:'2:3', landscape:'3:2', portrait43:'3:4', landscape43:'4:3',
@@ -2636,17 +2640,20 @@ function isAccioAgentVideoProvider(providerId=settings.videoProvider){
     return String(providerId || '').toLowerCase() === 'accio-agent';
 }
 function isHappyHorseVideoModel(model=settings.videoModel){
-    return String(model || '').toLowerCase().startsWith('happyhorse-');
+    return String(model || '').toLowerCase() === 'happyhorse-1.0-video-edit';
 }
 function isHappyHorseImageToVideoModel(model=settings.videoModel){
-    return String(model || '').toLowerCase() === 'happyhorse-1.0-i2v';
+    return false;
 }
 function renderVideoDurationControl(){
     const isAccioAgent = isAccioAgentVideoProvider();
     const isHappyHorse = isAccioAgent && isHappyHorseVideoModel();
-    const quick = isHappyHorse ? [3, 4, 5, 6, 8, 10, 12, 15] : isAccioAgent ? [4, 6, 8] : [3, 4, 5, 6, 8, 10, 12, 15];
-    let v = Math.max(1, Math.min(60, Number(settings.videoDuration) || (isAccioAgent ? 4 : 5)));
-    if(isAccioAgent && !quick.includes(v)) v = settings.videoDuration = isHappyHorse ? 3 : 4;
+    const model = String(settings.videoModel || '');
+    const quick = isHappyHorse ? [3, 4, 5, 6, 8, 10, 12, 15]
+        : model === 'video_ultra' ? [4, 5, 6, 8, 10, 15, 20, 25, 30]
+        : isAccioAgent ? [4, 5, 6, 8, 10, 12, 15] : [3, 4, 5, 6, 8, 10, 12, 15];
+    let v = Math.max(1, Math.min(model === 'video_ultra' ? 30 : 60, Number(settings.videoDuration) || (isAccioAgent ? 10 : 5)));
+    if(isAccioAgent && !quick.includes(v)) v = settings.videoDuration = isHappyHorse ? 3 : 10;
     return `<div class="smart-control duration-control" title="${escapeHtml(tr('smart.videoDurationTip'))}">
         <button class="smart-pill" type="button"><i data-lucide="timer"></i><span>${v}s</span></button>
         <div class="smart-popover compact-popover">
@@ -2667,12 +2674,13 @@ function renderVideoAspectControl(){
     if(isHappyHorse && isHappyHorseImageToVideoModel()){
         return `<div class="smart-control aspect-control"><button class="smart-pill" type="button" title="Uses the first reference image aspect ratio"><i data-lucide="scan"></i><span class="sub">Source ratio</span></button></div>`;
     }
-    const options = isHappyHorse ? [['16:9','16:9'], ['9:16','9:16'], ['4:3','4:3'], ['3:4','3:4'], ['1:1','1:1']] : isAccioAgent ? [['16:9','16:9'], ['9:16','9:16']] : [
+    const options = isAccioAgent ? [['16:9','16:9'], ['9:16','9:16'], ['4:3','4:3'], ['3:4','3:4'], ['1:1','1:1']] : [
         ['16:9','16:9'], ['9:16','9:16'], ['1:1','1:1'], ['4:3','4:3'], ['3:4','3:4'],
         ['21:9','21:9'], ['9:21','9:21'], ['keep_ratio', tr('smart.videoAspectKeep')], ['adaptive', tr('smart.videoAspectAdaptive')]
     ];
-    let value = settings.videoAspect || '16:9';
-    if(isAccioAgent && !options.some(([option]) => option === value)) value = settings.videoAspect = '16:9';
+    let value = settings.videoAspect || (isAccioAgent ? '9:16' : '16:9');
+    if(isAccioAgent && !options.some(([option]) => option === value)) value = settings.videoAspect = '9:16';
+    if(!settings.videoAspect) settings.videoAspect = value;
     const labelMap = Object.fromEntries(options);
     return `<div class="smart-control aspect-control">
         <button class="smart-pill" type="button"><i data-lucide="scan"></i><span>${escapeHtml(labelMap[value] || value)}</span></button>
@@ -2687,8 +2695,14 @@ function renderVideoAspectControl(){
 function renderVideoResolutionControl(){
     const isAccioAgent = isAccioAgentVideoProvider();
     const isHappyHorse = isAccioAgent && isHappyHorseVideoModel();
-    const options = isAccioAgent ? [['720p','720P'], ['1080p','1080P']] : [['', tr('smart.videoResAuto')], ['480p','480P'], ['720p','720P'], ['1080p','1080P']];
-    let value = settings.videoResolution || (isAccioAgent ? '720p' : '');
+    const model = String(settings.videoModel || '');
+    const options = isAccioAgent
+        ? isHappyHorse ? [['720p','720P'], ['1080p','1080P']]
+        : model === 'video_standard' ? [['768p','768P'], ['2k','2K']]
+        : model === 'video_ultra' ? [['480p','480P'], ['720p','720P'], ['1080p','1080P']]
+        : [['480p','480P'], ['720p','720P']]
+        : [['', tr('smart.videoResAuto')], ['480p','480P'], ['720p','720P'], ['1080p','1080P']];
+    let value = settings.videoResolution || (isAccioAgent ? (model === 'video_standard' ? '768p' : '720p') : '');
     if(isAccioAgent && !options.some(([option]) => option === value)) value = settings.videoResolution = '720p';
     const labelMap = Object.fromEntries(options);
     return `<div class="smart-control resolution-control">
@@ -2762,11 +2776,10 @@ function normalizeApiSizeSettings(prefix=''){
     const ratioKey = prefix ? `${prefix}Ratio` : 'ratio';
     const resKey = prefix ? `${prefix}Resolution` : 'resolution';
     const accioAgent = !prefix && isAccioAgentProviderId(settings.provider_id);
-    const accioGptImage = accioAgent && settings.model === 'gpt-image-2';
     const allowAuto = !prefix && settings.engine === 'api' && settings.apiKind !== 'video' && !accioAgent && isGptImageAutoSizeModel(settings.model);
     if(!settings[resKey]) settings[resKey] = allowAuto ? 'auto' : '1k';
     if(!allowAuto && settings[resKey] === 'auto') settings[resKey] = '1k';
-    if(accioAgent && !accioGptImage && !['1k','2k'].includes(settings[resKey])) settings[resKey] = '1k';
+    if(accioAgent && !['1k','2k','custom'].includes(settings[resKey])) settings[resKey] = '1k';
     if(settings[resKey] === 'auto' && !settings[ratioKey]) settings[ratioKey] = 'square';
 }
 async function ensureComfyWorkflow(name){
@@ -3096,7 +3109,8 @@ function renderSizeControls(prefix='', includeSource=false){
         ...(includeSource ? [['source', tr('canvas.adaptiveRatio') || '适配比例']] : []),
         ['custom', tr('canvas.custom') || '自定义']
     ];
-    const resolutionOptions = (!prefix && settings.engine === 'api') ? ['auto','1k','2k','4k','custom'] : ['1k','2k','4k','custom'];
+    const accioAgent = !prefix && settings.engine === 'api' && isAccioAgentProviderId(settings.provider_id);
+    const resolutionOptions = accioAgent ? ['1k','2k','custom'] : ((!prefix && settings.engine === 'api') ? ['auto','1k','2k','4k','custom'] : ['1k','2k','4k','custom']);
     return `<select data-param="${resKey}">
             ${resolutionOptions.map(v => optionHtml(v, v === 'auto' ? '自动' : (v === 'custom' ? (tr('canvas.custom') || '自定义') : v.toUpperCase()), settings[resKey] || (prefix ? '1k' : defaultSmartApiResolution(settings.model)))).join('')}
         </select>
@@ -3256,7 +3270,8 @@ function renderRatioControl(prefix='', includeSource=false){
 }
 function renderResolutionControl(prefix=''){
     const resKey = prefix ? `${prefix}Resolution` : 'resolution';
-    const options = (!prefix && settings.engine === 'api') ? ['auto','1k','2k','4k','custom'] : ['1k','2k','4k','custom'];
+    const accioAgent = !prefix && settings.engine === 'api' && isAccioAgentProviderId(settings.provider_id);
+    const options = accioAgent ? ['1k','2k','custom'] : ((!prefix && settings.engine === 'api') ? ['auto','1k','2k','4k','custom'] : ['1k','2k','4k','custom']);
     const current = settings[resKey] || ((!prefix && settings.engine === 'api') ? defaultSmartApiResolution(settings.model) : '1k');
     const allowAuto = !prefix && settings.engine === 'api' && settings.apiKind !== 'video' && isGptImageAutoSizeModel(settings.model);
     return `<div class="smart-control resolution-control">
@@ -3301,8 +3316,7 @@ function renderSizePickerControl(prefix='', includeSource=false){
     const resKey = prefix ? `${prefix}Resolution` : 'resolution';
     const scope = sizePickerScope(prefix);
     const accioAgent = !prefix && settings.engine === 'api' && isAccioAgentProviderId(settings.provider_id);
-    const accioGptImage = accioAgent && settings.model === 'gpt-image-2';
-    const options = accioAgent ? (accioGptImage ? ['1k','2k','4k'] : ['1k','2k']) : ((!prefix && settings.engine === 'api') ? ['auto','1k','2k','4k'] : ['1k','2k','4k']);
+    const options = accioAgent ? ['1k','2k'] : ((!prefix && settings.engine === 'api') ? ['auto','1k','2k','4k'] : ['1k','2k','4k']);
     const currentRes = settings[resKey] || ((!prefix && settings.engine === 'api') ? defaultSmartApiResolution(settings.model, settings.provider_id) : '1k');
     const currentRatio = settings[ratioKey] || 'square';
     const allowAuto = !prefix && settings.engine === 'api' && settings.apiKind !== 'video' && !accioAgent && isGptImageAutoSizeModel(settings.model);
@@ -3314,7 +3328,7 @@ function renderSizePickerControl(prefix='', includeSource=false){
     ];
     const wKey = prefix ? `${prefix}CustomWidth` : 'customWidth';
     const hKey = prefix ? `${prefix}CustomHeight` : 'customHeight';
-    const customSizeBounds = accioAgent ? 'min="256" max="4096" step="16"' : '';
+    const customSizeBounds = accioAgent ? 'min="256" max="3824" step="16"' : '';
     return `<div class="smart-control size-picker-control ${scope === 'auto' ? 'auto-mode' : ''} ${scope === 'custom' ? 'custom-mode' : ''}">
         <button class="smart-pill size-picker-pill" type="button"><i data-lucide="scan-line"></i><span class="size-picker-label"><span class="size-picker-type">尺寸</span><span class="size-picker-dot"></span><span class="size-picker-value">${escapeHtml(sizePickerLabel(prefix))}</span></span></button>
         <div class="smart-popover size-picker-popover">
@@ -3323,7 +3337,7 @@ function renderSizePickerControl(prefix='', includeSource=false){
                 <div class="size-picker-scope">
                     <button type="button" class="${scope === 'auto' ? 'active' : ''}" data-size-scope="auto" data-size-prefix="${escapeHtml(prefix)}" ${allowAuto ? '' : 'disabled'}>自动</button>
                     <button type="button" class="${scope === 'preset' ? 'active' : ''}" data-size-scope="preset" data-size-prefix="${escapeHtml(prefix)}">系统参数</button>
-                    <button type="button" class="${scope === 'custom' ? 'active' : ''}" data-size-scope="custom" data-size-prefix="${escapeHtml(prefix)}" ${accioAgent && !accioGptImage ? 'disabled' : ''}>自定义</button>
+                    <button type="button" class="${scope === 'custom' ? 'active' : ''}" data-size-scope="custom" data-size-prefix="${escapeHtml(prefix)}">自定义</button>
                 </div>
             </div>
             ${scope === 'auto' ? `<div class="size-picker-pane size-picker-auto"><div class="size-picker-note"><strong>自动尺寸</strong><span>使用模型默认尺寸，或由支持自动尺寸的模型自行决定。</span></div></div>` : ''}
@@ -12123,13 +12137,12 @@ function accioAgentImageRequestParams(sourceSettings, sizeValue){
     const ratio = ACCIO_AGENT_IMAGE_RATIO_MAP[sourceSettings.ratio]
         || nearestAccioAgentImageRatio(parseRatioValue(sourceSettings.customRatio) || (parsedSize ? parsedSize.width / parsedSize.height : 1));
     const requestedResolution = String(sourceSettings.resolution || '1k').toLowerCase();
-    const gptImage = String(sourceSettings.model || '').toLowerCase() === 'gpt-image-2';
-    const nativeResolution = requestedResolution === '4k' && gptImage
-        ? '4K'
-        : requestedResolution === '1k' ? '1K' : '2K';
+    const longEdge = Math.max(Number(parsedSize?.width) || 0, Number(parsedSize?.height) || 0);
+    const nativeResolution = requestedResolution === '1k' && (!parsedSize || longEdge <= 1536) ? '1K' : '2K';
     return {
         aspect_ratio:ratio,
-        resolution:nativeResolution
+        resolution:nativeResolution,
+        model_code:String(sourceSettings.model || 'auto').trim() || 'auto'
     };
 }
 function expectedOutputSize(){
@@ -14863,7 +14876,7 @@ async function runApiVideoGeneration(prompt, refs, runSettings=settings){
             provider_id: runSettings.videoProvider || 'comfly',
             model: runSettings.videoModel || 'veo3-fast',
             duration: Math.max(1, Math.min(60, Number(runSettings.videoDuration) || 5)),
-            aspect_ratio: runSettings.videoAspect || '16:9',
+            aspect_ratio: runSettings.videoAspect || (isAccioAgentVideoProvider(runSettings.videoProvider) ? '9:16' : '16:9'),
             resolution: runSettings.videoResolution || '',
             images: refImages,
             videos: refVideos,

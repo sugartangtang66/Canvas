@@ -1,0 +1,180 @@
+#createMenu { max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain; }
+.tk-ziniao-manual-publish-node { min-width: 660px; }
+.tk-ziniao-manual-publish-node.znp-dropdown-open { z-index: 21; }
+.tk-ziniao-manual-publish-node .node-body { position: relative; display: flex; min-height: 0; overflow: visible !important; padding: 12px; }
+.tk-ziniao-manual-publish-node .znp-store-row { align-items: flex-start; }
+.tk-ziniao-manual-publish-node .znp-store-row .znp-account-row { flex-wrap: nowrap; }
+.tk-ziniao-manual-publish-node .znp-store-row select { min-width: 0; flex: 1 1 auto; }
+.tk-ziniao-manual-publish-node .znp-store-row .znp-account-row > .znp-button { flex: 0 0 auto; }
+.tk-ziniao-manual-publish-node .znp-seller-mode-button { flex: 0 0 auto; }
+.tk-ziniao-manual-publish-node .znp-seller-mode-button[data-mode="self_operated"] { border-color: #7c3aed; color: #6d28d9; background: rgba(124,58,237,.08); }
+.tk-ziniao-manual-publish-node .znp-context-row { flex-direction: row; align-items: center; }
+.tk-ziniao-manual-publish-node .znp-context-row select { flex: 1 1 auto; }
+.tk-ziniao-manual-publish-node .znp-context-row .znp-button { flex: 0 0 auto; }
+.tk-ziniao-manual-publish-node [hidden] { display: none !important; }
+
+.znp-layout { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 14px; width: 100%; height: 100%; min-height: 0; color: var(--text); }
+.znp-media { display: flex; flex-direction: column; gap: 9px; min-width: 0; min-height: 0; }
+.znp-preview-frame { position: relative; display: flex; flex: 1 1 auto; align-items: center; justify-content: center; min-height: 260px; max-height: 410px; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
+.znp-video-preview { display: block; width: 100%; height: 100%; min-height: 260px; max-height: 410px; object-fit: contain; background: var(--soft); }
+.znp-preview-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 750; text-align: center; }
+.znp-preview-placeholder small { max-width: 220px; padding: 0 12px; color: var(--faint); font-size: 10px; font-weight: 550; line-height: 1.45; }
+.znp-play-mark { display: grid; width: 42px; height: 42px; place-items: center; border: 1px solid var(--line-2); border-radius: 50%; background: var(--card-solid); color: var(--strong); }
+.znp-play-mark svg { width: 17px; height: 17px; }
+
+.znp-video-picker-wrap { position: relative; z-index: 2; min-width: 0; }
+.znp-video-picker { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 36px; padding: 0 10px; text-align: left; cursor: pointer; }
+.znp-video-picker > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.znp-video-picker svg { width: 15px; height: 15px; flex: 0 0 auto; color: var(--muted); }
+.znp-video-dropdown { position: absolute; top: calc(100% + 5px); left: 0; z-index: 30; width: 100%; max-height: 260px; overflow: hidden; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card-solid); box-shadow: 0 12px 28px var(--shadow); }
+.znp-video-list { display: flex; flex-direction: column; gap: 4px; max-height: 258px; overflow: auto; padding: 5px; }
+.znp-video-item { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 46px; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); text-align: left; cursor: pointer; }
+.znp-video-item:hover, .znp-video-item:focus-visible, .znp-video-item.active { border-color: var(--line); background: var(--soft); color: var(--text); outline: none; }
+.znp-video-item.active { box-shadow: inset 3px 0 var(--strong); }
+.znp-video-item video { width: 34px; height: 38px; object-fit: cover; border-radius: 4px; background: var(--soft-2); pointer-events: none; }
+.znp-video-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; }
+.znp-video-item small { color: var(--faint); font-size: 9px; }
+.znp-empty { padding: 13px 8px; color: var(--muted); font-size: 11px; line-height: 1.45; text-align: center; }
+.znp-media-actions { display: flex; gap: 7px; min-width: 0; }
+.znp-media-actions > .znp-button { flex: 1 1 0; padding: 0 6px; }
+
+.znp-settings { display: flex; flex-direction: column; gap: 7px; min-width: 0; min-height: 0; overflow: auto; padding-right: 2px; }
+.znp-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--muted); font-size: 11px; font-weight: 750; }
+.znp-inline-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; min-width: 0; }
+.znp-inline-row .znp-field { min-width: 0; }
+.znp-inline-row .setting-input { min-width: 0; width: 100%; }
+.znp-cover-field { gap: 5px; }
+.tk-ziniao-manual-publish-node .znp-cover-layout { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(128px, .9fr); grid-template-rows: 96px; gap: 8px; width: 100%; height: 96px; min-width: 0; min-height: 0; max-height: 96px; }
+.tk-ziniao-manual-publish-node .znp-cover-preview-wrap { position: relative; display: flex; width: 100%; height: 96px; min-width: 0; min-height: 0; max-height: 96px; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: var(--soft); }
+.tk-ziniao-manual-publish-node .znp-cover-preview { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; max-width: 100%; max-height: 96px; object-fit: contain; border: 0; border-radius: 0; background: transparent; }
+.znp-cover-placeholder { display: flex; position: absolute; inset: 0; align-items: center; justify-content: center; padding: 8px; color: var(--faint); font-size: 10px; font-weight: 650; text-align: center; }
+.znp-cover-controls { display: flex; flex-direction: column; justify-content: center; gap: 7px; min-width: 0; }
+.znp-cover-controls .setting-input { width: 100%; min-width: 0; }
+.znp-cover-controls .znp-button { width: 100%; min-height: 34px; white-space: normal; }
+.znp-field textarea.setting-input { height: 66px; min-height: 66px; resize: vertical; padding: 7px 9px; }
+.znp-account-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.znp-account-row select { flex: 1; min-width: 0; }
+.znp-session-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: #98a2ad; box-shadow: 0 0 0 2px color-mix(in srgb, #98a2ad 18%, transparent); }
+.znp-session-dot[data-state="connected"] { background: #16834a; box-shadow: 0 0 0 2px color-mix(in srgb, #16834a 18%, transparent); }
+.znp-session-dot[data-state="loading"] { background: #b7791f; box-shadow: 0 0 0 2px color-mix(in srgb, #b7791f 18%, transparent); }
+.znp-session-dot[data-state="error"] { background: #b45309; box-shadow: 0 0 0 2px color-mix(in srgb, #b45309 18%, transparent); }
+.znp-session-state { min-height: 16px; color: var(--muted); font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+.znp-session-state[data-state="loading"] { color: #9a6819; }
+.znp-session-state[data-state="connected"] { color: #16834a; }
+.znp-session-state[data-state="error"] { color: #a95520; }
+.znp-button { display: inline-flex; min-height: 30px; align-items: center; justify-content: center; gap: 5px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--card-solid); color: var(--muted); font: inherit; font-size: 10.5px; font-weight: 750; white-space: nowrap; cursor: pointer; }
+.znp-button svg { width: 13px; height: 13px; }
+.znp-button:hover { background: var(--soft-2); color: var(--text); }
+.znp-button.primary { border-color: var(--strong); background: var(--strong); color: var(--strong-text); }
+.znp-button:disabled { opacity: .5; cursor: not-allowed; }
+.znp-check { flex: 0 0 auto; }
+.znp-hint { min-height: 15px; color: var(--muted); font-size: 10px; line-height: 1.35; overflow-wrap: anywhere; }
+.znp-setting-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.znp-setting-row .setting-check { justify-content: flex-start; }
+.znp-result { display: flex; flex-direction: column; gap: 3px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+.znp-result strong { color: var(--text); font-size: 11px; }
+.znp-result span { color: var(--muted); }
+.znp-result [data-state="loading"] { color: #9a6819; }
+.znp-result [data-state="success"] { color: #16834a; }
+.znp-result [data-state="error"] { color: #a95520; }
+.znp-footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.znp-stage-actions { justify-content: stretch; }
+.znp-stage-actions .znp-button { flex: 1 1 42%; }
+.znp-result [data-znp-stage][data-state="done"] { color: #16834a; }
+.znp-result [data-znp-stage][data-state="review"] { color: #9a6819; }
+.znp-result [data-znp-stage][data-state="error"] { color: #b42318; }
+.znp-field [data-znp-hashtags][aria-invalid="true"] { border-color: #d92d20; box-shadow: 0 0 0 1px rgba(217,45,32,.12); }
+
+.znp-calendar-modal { position: absolute; inset: 0; z-index: 45; display: grid; place-items: center; padding: 5px; }
+.znp-calendar-modal[hidden] { display: none; }
+.znp-calendar-backdrop { position: absolute; inset: 0; border-radius: 8px; background: rgba(15,23,42,.34); }
+.znp-calendar-dialog { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden; border: 1px solid var(--line-2); border-radius: 9px; background: var(--card-solid); box-shadow: 0 14px 36px rgba(15,23,42,.24); color: var(--text); }
+.znp-calendar-dialog > header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 8px; min-height: 42px; padding: 6px 9px; border-bottom: 1px solid var(--line); }
+.znp-calendar-dialog > header > .znp-calendar-header-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.znp-calendar-header-main > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.znp-calendar-dialog > header strong { color: var(--text); font-size: 12px; }
+.znp-calendar-dialog > header small { overflow: hidden; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.znp-calendar-dialog > header .znp-button { width: 25px; min-width: 25px; min-height: 25px; padding: 0; }
+.znp-calendar-dialog > header .znp-calendar-back-button { width: auto; min-width: 0; padding: 0 8px; white-space: nowrap; }
+.znp-calendar-dialog > header .znp-calendar-back-button[hidden] { display: none; }
+.znp-calendar-content { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: auto; padding: 7px; }
+.znp-calendar-toolbar { display: flex; flex: 0 0 auto; align-items: center; gap: 5px; min-height: 31px; padding-bottom: 6px; }
+.znp-calendar-toolbar > strong { min-width: 88px; color: var(--text); font-size: 11px; text-align: center; }
+.znp-calendar-toolbar .znp-button { min-height: 25px; padding: 0 7px; }
+.znp-calendar-toolbar > span { overflow: hidden; margin-left: auto; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.znp-calendar-main { display: grid; flex: 1 1 auto; grid-template-columns: minmax(0,1.15fr) minmax(180px,.85fr); gap: 8px; min-height: 0; }
+.znp-calendar-month { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.znp-calendar-weekdays, .znp-calendar-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); }
+.znp-calendar-weekdays { flex: 0 0 22px; align-items: center; color: var(--faint); font-size: 9px; font-weight: 750; text-align: center; }
+.znp-calendar-grid { flex: 1 1 auto; grid-template-rows: repeat(6,minmax(0,1fr)); gap: 2px; min-height: 0; }
+.znp-calendar-day { display: flex; min-width: 0; min-height: 28px; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 2px; border: 1px solid transparent; border-radius: 5px; background: var(--soft); color: var(--text); font: inherit; font-size: 10px; cursor: pointer; }
+.znp-calendar-day:hover, .znp-calendar-day.selected { border-color: var(--strong); background: color-mix(in srgb,var(--strong) 10%,var(--card-solid)); }
+.znp-calendar-day.has-planned { border-color: #60a5fa; background: rgba(37,99,235,.09); }
+.znp-calendar-day.has-published { border-color: #4ade80; background: rgba(22,131,74,.09); }
+.znp-calendar-day.has-failed { border-color: #b08968; background: rgba(139,90,43,.11); }
+.znp-calendar-day.has-planned.has-published, .znp-calendar-day.has-planned.has-failed, .znp-calendar-day.has-published.has-failed { border-color: var(--line-2); background: var(--soft); }
+.znp-calendar-day.has-planned.has-published.has-failed { border-color: var(--strong); }
+.znp-calendar-day.selected { border-color: var(--strong); box-shadow: inset 0 0 0 1px var(--strong); }
+.znp-calendar-day.outside { opacity: .42; }
+.znp-calendar-day.today > span { color: var(--strong); font-weight: 850; }
+.znp-calendar-day small { max-width: 100%; overflow: hidden; color: var(--muted); font-size: 7px; line-height: 1; text-overflow: ellipsis; white-space: nowrap; }
+.znp-calendar-status-dots { display: flex; min-height: 4px; align-items: center; justify-content: center; gap: 3px; }
+.znp-calendar-status-dot, .znp-calendar-legend i { display: inline-block; width: 5px; height: 5px; flex: 0 0 auto; border-radius: 50%; background: #3b82f6; }
+.znp-calendar-status-dot.published, .znp-calendar-legend i.published { background: #16a34a; }
+.znp-calendar-status-dot.failed, .znp-calendar-legend i.failed { background: #8b5a2b; }
+.znp-calendar-day-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: var(--soft); }
+.znp-calendar-day-list > header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 6px; padding: 7px; border-bottom: 1px solid var(--line); }
+.znp-calendar-day-list > header strong { color: var(--text); font-size: 10px; }
+.znp-calendar-day-list > header span { color: var(--muted); font-size: 9px; }
+.znp-calendar-day-list > div { display: flex; flex: 1 1 auto; flex-direction: column; gap: 4px; min-height: 0; overflow: auto; padding: 5px; }
+.znp-calendar-record { display: grid; grid-template-columns: 36px minmax(0,1fr) 12px; align-items: center; gap: 5px; min-height: 39px; padding: 4px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--card-solid); color: var(--text); text-align: left; cursor: pointer; }
+.znp-calendar-record:hover { border-color: var(--strong); }
+.znp-calendar-record.planned { border-left: 3px solid #3b82f6; background: rgba(37,99,235,.07); }
+.znp-calendar-record.published { border-left: 3px solid #16a34a; background: rgba(22,163,74,.07); }
+.znp-calendar-record.failed { border-left: 3px solid #8b5a2b; background: rgba(139,90,43,.09); }
+.znp-calendar-record time { color: var(--muted); font-size: 8px; }
+.znp-calendar-record > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.znp-calendar-record strong { overflow: hidden; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.znp-calendar-record small { color: var(--muted); font-size: 8px; }
+.znp-calendar-record > i { color: var(--faint); font-size: 15px; font-style: normal; }
+.znp-calendar-empty { display: grid; flex: 1 1 auto; min-height: 70px; place-items: center; color: var(--faint); font-size: 9px; text-align: center; }
+.znp-calendar-footnote { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 8px; padding-top: 5px; color: var(--faint); font-size: 8px; }
+.znp-calendar-legend { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; white-space: nowrap; }
+.znp-calendar-legend i { width: 6px; height: 6px; margin-left: 4px; }
+.znp-calendar-preview-loading, .znp-calendar-preview-error { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 8px; min-height: 100px; color: var(--muted); font-size: 10px; }
+.znp-calendar-preview-error { flex-direction: column; }
+.znp-calendar-task-preview { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.znp-calendar-task-preview-body { display: grid; flex: 1 1 auto; grid-template-columns: minmax(0,1.1fr) minmax(200px,.9fr); gap: 12px; min-width: 0; min-height: 0; }
+.znp-calendar-empty-media, .znp-calendar-empty-cover { display: flex; width: 100%; min-width: 0; min-height: 0; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); color: var(--faint); font-size: 9px; }
+.znp-calendar-task-media-column { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
+.znp-calendar-video-frame { display: flex; min-width: 0; min-height: 0; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: #0f172a; }
+.znp-calendar-video-frame video { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.znp-calendar-video-frame .znp-calendar-empty-media { height: 100%; border: 0; background: transparent; }
+.znp-calendar-task-video { flex: 1 1 auto; min-height: 220px; }
+.znp-calendar-task-info { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: hidden; }
+.znp-calendar-meta { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; padding: 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--soft); }
+.znp-calendar-meta > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.znp-calendar-meta span, .znp-calendar-task-content label, .znp-calendar-task-cover > span { color: var(--faint); font-size: 9px; }
+.znp-calendar-meta b { overflow-wrap: anywhere; color: var(--text); font-size: 9px; font-weight: 700; }
+.znp-calendar-task-cover { display: flex; flex: 0 0 132px; flex-direction: column; gap: 4px; min-height: 100px; min-width: 0; overflow: hidden; }
+.znp-calendar-task-cover img { display: block; width: 100%; height: auto; min-height: 0; flex: 1 1 auto; object-fit: contain; border: 1px solid var(--line); border-radius: 7px; background: var(--soft); }
+.znp-calendar-task-cover .znp-calendar-empty-cover { flex: 1 1 auto; min-height: 0; border-style: dashed; }
+.znp-calendar-task-content { display: flex; flex: 1 1 auto; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: auto; padding: 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--soft); }
+.znp-calendar-task-content section { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.znp-calendar-task-content label { flex: 0 0 auto; }
+.znp-calendar-task-content p { margin: 0; color: var(--text); font-size: 10px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 700px) {
+  .tk-ziniao-manual-publish-node { min-width: 620px; }
+  .znp-layout { grid-template-columns: 230px minmax(0, 1fr); gap: 11px; }
+  .znp-calendar-main { grid-template-columns: minmax(0,1fr) minmax(165px,.8fr); }
+}
+
+@media (max-width: 480px) {
+  .znp-calendar-main { grid-template-columns: 1fr; grid-template-rows: minmax(190px,1fr) minmax(100px,.8fr); }
+  .znp-calendar-task-preview-body { grid-template-columns: minmax(110px,.7fr) minmax(0,1.3fr); gap: 6px; }
+  .znp-calendar-task-media-column { gap: 5px; }
+  .znp-calendar-task-video { min-height: 160px; }
+  .znp-calendar-task-cover { flex-basis: 112px; }
+  .znp-calendar-footnote { align-items: flex-start; flex-direction: column; }
+}

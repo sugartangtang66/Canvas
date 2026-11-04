@@ -2,7 +2,7 @@
   "schema_version": 1,
   "provider": {
     "id": "mxapi",
-    "name": "GPT/Nano-MX",
+    "name": "MX",
     "base_url": "https://open.mxapi.org",
     "api_key": "",
     "enabled": true,

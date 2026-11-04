@@ -913,14 +913,18 @@ const ACCIO_MODEL_ALIASES = {
     commandVideoGenerate: '商品视频'
 };
 const ACCIO_AGENT_MODEL_ALIASES = {
-    'gpt-image-2': 'gpt-image-2',
-    'gemini-3.1-flash-image': 'Gemini 3.1 Flash Image',
-    'gemini-3-pro-image': 'Gemini 3 Pro Image（复杂构图）',
-    'veo-3.1-fast-generate-001': 'Veo 3.1 Fast 图生视频',
-    'happyhorse-1.0-t2v': 'HappyHorse 文生视频',
-    'happyhorse-1.0-i2v': 'HappyHorse 图生视频',
-    'happyhorse-1.0-r2v': 'HappyHorse 参考图生视频',
-    'happyhorse-1.0-video-edit': 'HappyHorse 视频编辑'
+    'auto': '图片自动路由',
+    'image_standard': '图片标准',
+    'image_pro': '图片专业',
+    'image_ultra': '图片超清',
+    'video_auto': '视频自动路由',
+    'video_standard': '视频标准',
+    'video_pro': '视频专业',
+    'video_ultra': '视频超清',
+    'happyhorse-1.0-video-edit': 'HappyHorse 视频编辑（兼容）',
+    'gpt-image-2': '旧模型标识（自动映射）',
+    'gemini-3.1-flash-image': '旧模型标识（自动映射）',
+    'gemini-3-pro-image': '旧模型标识（自动映射）'
 };
 const ACCIO_AGENT_IMAGE_RATIO_MAP = {
     square:'1:1', portrait:'2:3', landscape:'3:2', portrait43:'3:4', landscape43:'4:3',
@@ -977,16 +981,22 @@ function normalizeVideoNodeParameters(node){
     const isAccioAgent = String(node.apiProvider || '').trim().toLowerCase() === 'accio-agent';
     if(!isAccioAgent) return node;
     const model = String(node.model || '').trim().toLowerCase();
-    const isHappyHorse = model.startsWith('happyhorse-');
-    const isHappyHorseI2V = model === 'happyhorse-1.0-i2v';
-    const numericDuration = Math.round(Number(node.duration) || (isHappyHorse ? 3 : 4));
-    if(isHappyHorse) node.duration = Math.max(3, Math.min(15, numericDuration));
-    else node.duration = [4, 6, 8].includes(numericDuration) ? numericDuration : 4;
-    const ratios = isHappyHorse ? ['16:9', '9:16', '4:3', '3:4', '1:1'] : ['16:9', '9:16'];
-    if(!ratios.includes(node.aspectRatio)) node.aspectRatio = '16:9';
+    const isHappyHorseEdit = model === 'happyhorse-1.0-video-edit';
+    const isVideoUltra = model === 'video_ultra';
+    const numericDuration = Math.round(Number(node.duration) || (isHappyHorseEdit ? 3 : 10));
+    if(isHappyHorseEdit) node.duration = Math.max(3, Math.min(15, numericDuration));
+    else node.duration = Math.max(4, Math.min(isVideoUltra ? 30 : 15, numericDuration));
+    const ratios = ['16:9', '9:16', '4:3', '3:4', '1:1'];
+    if(!ratios.includes(node.aspectRatio)) node.aspectRatio = '9:16';
     const resolution = String(node.resolution || '').toLowerCase();
-    node.resolution = resolution === '1080p' ? '1080p' : '720p';
-    node._videoAspectFollowsSource = isHappyHorseI2V;
+    const resolutionOptions = isHappyHorseEdit
+        ? ['720p', '1080p']
+        : model === 'video_standard' ? ['768p', '2k']
+        : isVideoUltra ? ['480p', '720p', '1080p']
+        : ['480p', '720p'];
+    const defaultResolution = isHappyHorseEdit ? '720p' : model === 'video_standard' ? '768p' : '720p';
+    node.resolution = resolutionOptions.includes(resolution) ? resolution : defaultResolution;
+    node._videoAspectFollowsSource = false;
     return node;
 }
 function videoModelOptions(selectedModel, providerId){
@@ -1074,11 +1084,9 @@ function accioAgentImageRequestParams(providerId, model, ratioValue, resolutionV
     const ratio = ACCIO_AGENT_IMAGE_RATIO_MAP[ratioValue]
         || nearestAccioAgentImageRatio(parseRatioValue(customRatioValue) || (parsedSize ? parsedSize.width / parsedSize.height : 1));
     const requestedResolution = String(resolutionValue || '1k').toLowerCase();
-    const gptImage = resolveImageModel(model) === 'gpt-image-2';
-    const nativeResolution = requestedResolution === '4k' && gptImage
-        ? '4K'
-        : requestedResolution === '1k' ? '1K' : '2K';
-    return {aspect_ratio:ratio, resolution:nativeResolution};
+    const longEdge = Math.max(Number(parsedSize?.width) || 0, Number(parsedSize?.height) || 0);
+    const nativeResolution = requestedResolution === '1k' && (!parsedSize || longEdge <= 1536) ? '1K' : '2K';
+    return {aspect_ratio:ratio, resolution:nativeResolution, model_code:String(model || 'auto').trim() || 'auto'};
 }
 function normalizedImageQuality(value){
     const quality = String(value || 'auto').trim().toLowerCase();
@@ -1291,8 +1299,7 @@ function exceedsFourKStandard(width, height){
 function normalizeApiNodeSizeChoice(node){
     if(!node) return;
     if(isAccioAgentProviderId(node.apiProvider)){
-        const gptImage = resolveImageModel(node.model) === 'gpt-image-2';
-        const allowed = gptImage ? ['1k','2k','4k','custom'] : ['1k','2k'];
+        const allowed = ['1k','2k','custom'];
         if(!allowed.includes(node.resolution)) node.resolution = '1k';
         return;
     }
@@ -2995,7 +3002,7 @@ function addVideoNode(point){
         apiProvider:providerId,
         model:models[0] || videoModels[0] || DEFAULT_VIDEO_MODELS[0],
         duration:5,
-        aspectRatio:'16:9',
+        aspectRatio:providerId === 'accio-agent' ? '9:16' : '16:9',
         resolution:'',
         enhancePrompt:false,
         enableUpsample:false,
@@ -8937,13 +8944,12 @@ function renderGeneratorBody(node){
     const syncSizeControls = () => {
         normalizeApiNodeSizeChoice(node);
         const accioAgent = isAccioAgentProviderId(node.apiProvider);
-        const accioGptImage = accioAgent && resolveImageModel(node.model) === 'gpt-image-2';
         const autoOption = resolutionSelect.querySelector('option[value="auto"]');
         if(autoOption) autoOption.disabled = accioAgent || !isGptImageAutoSizeModel(resolveImageModel(node.model));
         const fourKOption = resolutionSelect.querySelector('option[value="4k"]');
-        if(fourKOption) fourKOption.disabled = accioAgent && !accioGptImage;
+        if(fourKOption) fourKOption.disabled = accioAgent;
         const customOption = resolutionSelect.querySelector('option[value="custom"]');
-        if(customOption) customOption.disabled = accioAgent && !accioGptImage;
+        if(customOption) customOption.disabled = false;
         const accioRatioKeys = new Set(['square','portrait','landscape','portrait43','landscape43','portrait45','landscape54','story','wide','ultrawide','source','custom']);
         [...ratioSelect.options].forEach(option => {
             option.disabled = accioAgent && !accioRatioKeys.has(option.value);
@@ -8968,7 +8974,7 @@ function renderGeneratorBody(node){
         customHInput.value = node.customHeight || '';
         [customWInput, customHInput].forEach(input => {
             input.min = accioAgent ? '256' : '64';
-            input.max = accioAgent ? '4096' : '';
+            input.max = accioAgent ? '3824' : '';
             input.step = accioAgent ? '16' : '64';
         });
         if(fitSizeBtn) fitSizeBtn.disabled = !referenceImages.some(ref => ref.url);
@@ -9111,21 +9117,20 @@ function renderVideoBody(node){
     node.model = node.model || 'veo3-fast';
     normalizeVideoNodeParameters(node);
     const accioAgentVideo = String(node.apiProvider || '').trim().toLowerCase() === 'accio-agent';
-    const happyHorseVideo = accioAgentVideo && String(node.model || '').toLowerCase().startsWith('happyhorse-');
-    const happyHorseI2V = happyHorseVideo && String(node.model || '').toLowerCase() === 'happyhorse-1.0-i2v';
-    const durationControl = accioAgentVideo && !happyHorseVideo
-        ? `<select class="select-lite video-duration compact-select"><option value="4">4s</option><option value="6">6s</option><option value="8">8s</option></select>`
-        : `<input class="setting-input video-duration" type="number" min="${happyHorseVideo ? 3 : 1}" max="${happyHorseVideo ? 15 : 60}" step="1" value="${Number(node.duration || (happyHorseVideo ? 3 : 5))}">`;
-    const aspectOptions = happyHorseI2V
-        ? [['16:9','Source ratio']]
-        : happyHorseVideo
+    const happyHorseVideo = accioAgentVideo && String(node.model || '').toLowerCase() === 'happyhorse-1.0-video-edit';
+    const videoUltra = accioAgentVideo && String(node.model || '') === 'video_ultra';
+    const durationControl = accioAgentVideo
+        ? `<input class="setting-input video-duration" type="number" min="${happyHorseVideo ? 3 : 4}" max="${happyHorseVideo ? 15 : videoUltra ? 30 : 15}" step="1" value="${Number(node.duration || (happyHorseVideo ? 3 : 10))}">`
+        : `<input class="setting-input video-duration" type="number" min="1" max="60" step="1" value="${Number(node.duration || 5)}">`;
+    const aspectOptions = accioAgentVideo
         ? [['16:9','16:9'], ['9:16','9:16'], ['1:1','1:1'], ['4:3','4:3'], ['3:4','3:4']]
-        : accioAgentVideo
-            ? [['16:9','16:9'], ['9:16','9:16']]
-            : [['16:9','16:9'], ['9:16','9:16'], ['1:1','1:1'], ['4:3','4:3'], ['3:4','3:4'], ['21:9','21:9'], ['9:21','9:21'], ['keep_ratio','keep'], ['adaptive','adapt']];
-    const resolutionOptions = accioAgentVideo
-        ? [['720p','720p'], ['1080p','1080p']]
-        : [['','Auto'], ['480p','480p'], ['720p','720p'], ['1080p','1080p']];
+        : [['16:9','16:9'], ['9:16','9:16'], ['1:1','1:1'], ['4:3','4:3'], ['3:4','3:4'], ['21:9','21:9'], ['9:21','9:21'], ['keep_ratio','keep'], ['adaptive','adapt']];
+    const resolutionValues = accioAgentVideo
+        ? happyHorseVideo ? ['720p','1080p']
+        : String(node.model || '') === 'video_standard' ? ['768p','2k']
+        : videoUltra ? ['480p','720p','1080p'] : ['480p','720p']
+        : ['', '480p', '720p', '1080p'];
+    const resolutionOptions = resolutionValues.map(value => [value, value ? value.toUpperCase() : 'Auto']);
     wrap.innerHTML = `
         <div class="prompt-list mb-3"></div>
         <div class="video-input-head">
@@ -9182,8 +9187,8 @@ function renderVideoBody(node){
     const resolutionSelect = wrap.querySelector('.video-resolution');
     providerSelect.value = node.apiProvider;
     durationSelect.value = String(node.duration || 5);
-    aspectSelect.value = node.aspectRatio || '16:9';
-    resolutionSelect.value = node.resolution || '';
+    aspectSelect.value = node.aspectRatio || (accioAgentVideo ? '9:16' : '16:9');
+    resolutionSelect.value = node.resolution || (accioAgentVideo ? '720p' : '');
     [providerSelect, modelSelect, durationSelect, aspectSelect, resolutionSelect].forEach(input => {
         input.onmousedown = e => e.stopPropagation();
         input.onclick = e => e.stopPropagation();
@@ -10943,7 +10948,7 @@ async function runVideoNode(nodeId, opts={}){
         provider_id:providerId,
         model,
         duration:Number(node.duration || 5),
-        aspect_ratio:node.aspectRatio || '16:9',
+        aspect_ratio:node.aspectRatio || (providerId === 'accio-agent' ? '9:16' : '16:9'),
         resolution:node.resolution || '',
         // Two references are verified; the experimental direct adapter uses
         // the same nine-reference ceiling as HappyHorse reference video.

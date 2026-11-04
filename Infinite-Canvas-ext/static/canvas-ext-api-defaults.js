@@ -329,6 +329,8 @@
   }
 
   function isAccioAgentGpt(providerId, modelId){
+    // Kept as a compatibility helper for callers that still use the old name.
+    // All current Accio catalog image tiers accept explicit pixel dimensions.
     return isAccioAgent(providerId) && String(modelId || '').trim().toLowerCase() === 'gpt-image-2';
   }
 
@@ -338,9 +340,7 @@
         {value: '1k', label: '1K'},
         {value: '2k', label: '2K'}
       ];
-      if(isAccioAgentGpt(providerId, modelId)){
-        entries.push({value: '4k', label: '4K'}, {value: 'custom', label: '自定义尺寸'});
-      }
+      entries.push({value: 'custom', label: '自定义尺寸'});
       return entries;
     }
     return [
@@ -355,7 +355,7 @@
   function normalizedResolution(providerId, modelId, requested){
     const value = String(requested || '1k').trim().toLowerCase();
     if(isAccioAgent(providerId)){
-      const allowed = isAccioAgentGpt(providerId, modelId) ? ['1k', '2k', '4k', 'custom'] : ['1k', '2k'];
+      const allowed = ['1k', '2k', 'custom'];
       return allowed.includes(value) ? value : '1k';
     }
     return ['auto', '1k', '2k', '4k', 'custom'].includes(value) ? value : '1k';

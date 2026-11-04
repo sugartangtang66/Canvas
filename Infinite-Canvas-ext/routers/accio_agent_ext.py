@@ -20,7 +20,7 @@ router = APIRouter(prefix="/api/custom/accio-agent", tags=["custom-accio-agent"]
 
 class AccioAgentImageRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
-    reference_images: List[Any] = Field(min_items=1, max_items=14)
+    reference_images: List[Any] = Field(default_factory=list, max_items=14)
     size: str = "1024x1024"
     aspect_ratio: str = ""
     resolution: str = ""
@@ -32,9 +32,10 @@ class AccioAgentVideoRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
     images: List[Any] = Field(default_factory=list, max_items=14)
     videos: List[str] = Field(default_factory=list, max_items=1)
-    aspect_ratio: str = "16:9"
-    duration: int = 4
-    resolution: str = "720P"
+    mode: str = ""
+    aspect_ratio: str = ""
+    duration: int = 10
+    resolution: str = ""
     model: str = ACCIO_AGENT_VIDEO_MODEL
 
 

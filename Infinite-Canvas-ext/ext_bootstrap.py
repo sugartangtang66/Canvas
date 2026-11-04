@@ -9,7 +9,7 @@ import threading
 import time
 
 import httpx
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -38,6 +38,14 @@ if APP_DIR not in sys.path:
 os.chdir(APP_DIR)
 
 import main as upstream  # noqa: E402
+
+from services.provider_model_service import install_provider_model_patch  # noqa: E402
+from services.provider_id_registry import ensure_provider_id_registry, record_provider_id_change, reserve_next_custom_api_id, validate_provider_id_change  # noqa: E402
+from services.xlapis_image_service import install as install_xlapis_image_compat  # noqa: E402
+from services.myseed_video_service import generate_myseed_video, is_myseed_provider  # noqa: E402
+from routers.myseed_ext import router as myseed_ext_router  # noqa: E402
+
+install_provider_model_patch(upstream)
 
 
 def _load_ext_api_env_into_process():
@@ -248,6 +256,24 @@ if callable(_original_runninghub_model_definition):
     upstream.runninghub_model_definition = _runninghub_model_definition_with_compat
 
 
+def _provider_ids_with_saved_keys():
+    ids = set()
+    try:
+        with open(EXT_API_ENV_FILE, "r", encoding="utf-8-sig") as fh:
+            for line in fh:
+                match = re.match(r"\s*API_PROVIDER_(CUSTOM_API(?:_\d+)?)_KEY\s*=", line, re.IGNORECASE)
+                if match:
+                    suffix = match.group(1).lower().replace("_", "-")
+                    ids.add(suffix)
+    except OSError:
+        pass
+    return ids
+
+
+def _api_provider_id_registry_file():
+    return os.path.join(EXT_DATA_DIR, "api_provider_ids.json")
+
+
 def _load_api_providers_from_ext():
     global _EXT_PROVIDERS_CACHE, _EXT_PROVIDERS_CACHE_SIGNATURE
     if not os.path.exists(EXT_API_PROVIDERS_FILE):
@@ -269,6 +295,13 @@ def _load_api_providers_from_ext():
             providers = data.get("providers")
         else:
             return None
+        tombstones = ensure_provider_id_registry(
+            _api_provider_id_registry_file(),
+            providers,
+            _provider_ids_with_saved_keys(),
+        )
+        if tombstones:
+            providers = [item for item in providers if not (isinstance(item, dict) and str(item.get("id") or "").strip().lower() in tombstones)]
         with _EXT_PROVIDERS_CACHE_LOCK:
             _EXT_PROVIDERS_CACHE = copy.deepcopy(providers)
             _EXT_PROVIDERS_CACHE_SIGNATURE = signature
@@ -332,7 +365,8 @@ def _public_api_providers_without_mx():
 
 
 def _save_api_providers_without_mx(providers):
-    for item in providers or []:
+    providers = providers or []
+    for item in providers:
         if _is_mx_provider(item):
             patch = {
                 "name": item.get("name") or "MX-API",
@@ -346,7 +380,27 @@ def _save_api_providers_without_mx(providers):
             if item.get("api_key"):
                 patch["api_key"] = item.get("api_key")
             update_mx_provider(patch)
-    return _save_api_providers_source([item for item in (providers or []) if not _is_mx_provider(item)])
+
+    saved_providers = [item for item in providers if not _is_mx_provider(item)]
+    previous_providers = [item for item in (_load_api_providers_source() or []) if not _is_mx_provider(item)]
+    registry_file = _api_provider_id_registry_file()
+    env_ids = _provider_ids_with_saved_keys()
+    try:
+        validate_provider_id_change(registry_file, previous_providers, saved_providers, env_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    _save_api_providers_source(saved_providers)
+    removed_ids = record_provider_id_change(registry_file, previous_providers, saved_providers, env_ids)
+    stale_keys = {
+        upstream.provider_key_env(provider_id): ""
+        for provider_id in removed_ids
+        if not _is_mx_provider(provider_id=provider_id)
+    }
+    if stale_keys:
+        upstream.update_env_values(stale_keys)
+        upstream.reload_env_globals()
+    return None
 
 
 def _get_api_provider_with_mx(provider_id="comfly"):
@@ -402,6 +456,8 @@ async def _generate_ai_image_with_mx(
             quality,
             model,
             reference_images=reference_images,
+            aspect_ratio=aspect_ratio,
+            resolution=resolution,
         )
     provider = _original_provider_for_mx_check(provider_id)
     provider_id_text = str(provider_id or "").strip().lower()
@@ -480,6 +536,7 @@ upstream.get_api_provider_exact = _get_api_provider_exact_with_mx
 upstream.generate_ai_image = _generate_ai_image_with_mx
 upstream.save_canvas = _save_canvas_with_ext_sanitizers
 upstream.run_canvas_image_task = _run_canvas_image_task_with_recovery
+install_xlapis_image_compat(upstream, provider_lookup=_original_provider_for_mx_check)
 
 
 def _legacy_record(canvas):
@@ -653,7 +710,18 @@ def _legacy_duplicate_canvas(canvas_id: str):
 
 app = upstream.app
 app.mount("/custom", StaticFiles(directory=os.path.join(EXT_DIR, "static")), name="custom")
+
+
+@app.get("/api/providers/next-id")
+async def reserve_api_provider_id():
+    provider_id = reserve_next_custom_api_id(
+        _api_provider_id_registry_file(),
+        _load_api_providers_without_mx(),
+        _provider_ids_with_saved_keys(),
+    )
+    return {"id": provider_id}
 app.include_router(canvas_ext_router)
+app.include_router(myseed_ext_router)
 app.include_router(mx_api_ext_router)
 app.include_router(online_defaults_ext_router)
 app.include_router(video_defaults_ext_router)
@@ -700,6 +768,7 @@ def _inject_assets(html: str, *, headless: bool = False, page_name: str = "") ->
         "canvas-ext-llm-skills.js",
         "canvas-ext-canvas-defaults.js",
         "canvas-ext-video-defaults.js",
+        "canvas-ext-myseed-video.js",
         "canvas-ext-node-titles.js",
         "canvas-ext-boot.js",
     ]
@@ -1131,6 +1200,8 @@ def _canvas_video_error_message(response_data, fallback="视频生成失败"):
 
 def _normalize_canvas_video_payload(payload_data: dict):
     provider_id = str((payload_data or {}).get("provider_id") or "").strip().lower()
+    if is_myseed_provider(_provider_from_ext_config(provider_id)):
+        return dict(payload_data)
     if provider_id == ACCIO_AGENT_PROVIDER_ID:
         payload = AccioAgentVideoRequest(**payload_data)
         normalized = payload.model_dump() if hasattr(payload, "model_dump") else payload.dict()
@@ -1383,6 +1454,19 @@ async def _handle_sora_canvas_video(request: Request):
         return JSONResponse({"detail": str(detail)}, status_code=status_code)
 
 
+async def _handle_myseed_canvas_video(request: Request):
+    body = await request.body()
+    payload = _json_from_bytes(body) or {}
+    provider = _provider_from_ext_config(str(payload.get("provider_id") or ""))
+    if not is_myseed_provider(provider):
+        _set_request_body(request, body)
+        return None
+    try:
+        return JSONResponse(await generate_myseed_video(payload, provider))
+    except Exception as exc:
+        return JSONResponse({"detail": str(getattr(exc, "detail", None) or exc)}, status_code=int(getattr(exc, "status_code", 500) or 500))
+
+
 @app.middleware("http")
 async def legacy_canvas_compat(request: Request, call_next):
     path = request.url.path
@@ -1421,12 +1505,18 @@ async def legacy_canvas_compat(request: Request, call_next):
         return await _handle_canvas_comfy_submit(request, call_next)
 
     if request.method == "POST" and path == "/api/custom/canvas-video-tasks":
+        dry_run_response = await _handle_video_dry_run(request)
+        if dry_run_response is not None:
+            return dry_run_response
         return await _handle_canvas_video_task_submit(request)
 
     if request.method == "POST" and path == "/api/canvas-video":
         dry_run_response = await _handle_video_dry_run(request)
         if dry_run_response is not None:
             return dry_run_response
+        myseed_response = await _handle_myseed_canvas_video(request)
+        if myseed_response is not None:
+            return myseed_response
         accio_agent_response = await _handle_accio_agent_canvas_video(request)
         if accio_agent_response is not None:
             return accio_agent_response
@@ -1436,7 +1526,6 @@ async def legacy_canvas_compat(request: Request, call_next):
         sora_response = await _handle_sora_canvas_video(request)
         if sora_response is not None:
             return sora_response
-
     match = re.fullmatch(r"/api/canvas-image-tasks/([^/]+)", path)
     if request.method == "GET" and match:
         return await _handle_canvas_image_task_query(match.group(1), request, call_next)

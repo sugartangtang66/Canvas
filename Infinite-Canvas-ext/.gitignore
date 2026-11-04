@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+data/bc-api-capture.jsonl
+data/accio-image-routing.jsonl
+data/accio-image-routing.jsonl.1
+data/*.sqlite*
+data/*.db
+data/ziniao-task-locks/
+data/uploads/bc/
+data/uploads/ziniao/
+
+*.log
+data/.tmp-*/
+data/xl-api-probe/
+data/api_provider_ids.json

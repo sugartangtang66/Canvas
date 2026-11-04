@@ -457,16 +457,18 @@ def is_direct_video_edit_payload(payload: Dict[str, Any]) -> bool:
     return (
         str(payload.get("model") or "") == "happyhorse-1.0-video-edit"
         and str(payload.get("mode") or "") == "video-edit"
-        and bool(payload.get("reference_images") or payload.get("image_urls"))
     )
 
 
 def _direct_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     allowed = {
+        "provider",
+        "mode",
         "model",
         "prompt",
         "duration",
         "resolution",
+        "ratio",
         "video_url",
         "image_url",
         "image_urls",
@@ -475,7 +477,10 @@ def _direct_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         "seed",
         "watermark",
     }
-    return {key: value for key, value in payload.items() if key in allowed and value is not None}
+    request = {key: value for key, value in payload.items() if key in allowed and value is not None}
+    if not request.get("ratio") and payload.get("aspect_ratio"):
+        request["ratio"] = str(payload["aspect_ratio"]).strip()
+    return request
 
 
 def _decode_video_data_uri(value: str) -> tuple[bytes, str, str]:
@@ -550,25 +555,28 @@ async def submit_direct_video_edit(payload: Dict[str, Any]) -> Dict[str, Any]:
     references = [str(item or "").strip() for item in request.get("reference_images") or [] if str(item or "").strip()]
     if not references:
         references = [str(item or "").strip() for item in request.get("image_urls") or [] if str(item or "").strip()]
-    if not references:
-        raise HTTPException(status_code=422, detail="HappyHorse Video Edit requires one reference image for direct mode")
     if len(references) > DIRECT_VIDEO_EDIT_REFERENCE_LIMIT:
         raise HTTPException(
             status_code=422,
             detail=f"HappyHorse Video Edit direct mode supports at most {DIRECT_VIDEO_EDIT_REFERENCE_LIMIT} reference images",
         )
-    request.update(
-        {
-            "video_url": video_url,
-            "image_url": references[0],
-            "image_urls": references,
-            "reference_images": references,
-            "mediaList": [
-                {"type": "video", "url": video_url},
-                *({"type": "reference_image", "url": url} for url in references),
-            ],
-        }
-    )
+    request["video_url"] = video_url
+    request["mediaList"] = [{"type": "video", "url": video_url}]
+    if references:
+        request.update(
+            {
+                "image_url": references[0],
+                "image_urls": references,
+                "reference_images": references,
+                "mediaList": [
+                    {"type": "video", "url": video_url},
+                    *({"type": "reference_image", "url": url} for url in references),
+                ],
+            }
+        )
+    else:
+        for key in ("image_url", "image_urls", "reference_images"):
+            request.pop(key, None)
     return await _phoenix_request("/api/video/generate", request, timeout=60)
 
 

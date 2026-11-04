@@ -32,18 +32,23 @@ from services.accio_phoenix_direct_service import (
 
 
 ACCIO_AGENT_PROVIDER_ID = "accio-agent"
-ACCIO_AGENT_IMAGE_MODEL = "gpt-image-2"
-ACCIO_AGENT_IMAGE_MODELS = {
-    "gpt-image-2": "auto_generation",
-    "gemini-3.1-flash-image": "simple_generation",
-    "gemini-3-pro-image": "complex_generation",
+ACCIO_AGENT_IMAGE_MODEL = "auto"
+ACCIO_AGENT_IMAGE_MODELS = ("auto", "image_standard", "image_pro", "image_ultra")
+ACCIO_AGENT_LEGACY_IMAGE_MODEL_CODES = {
+    "gpt-image-2": "auto",
+    "gemini-3.1-flash-image": "auto",
+    "gemini-3-pro-image": "auto",
 }
 ACCIO_AGENT_IMAGE_MODEL_ALIASES = {
-    "gpt-image-2": "gpt-image-2",
-    "gemini-3.1-flash-image": "Gemini 3.1 Flash Image",
-    "gemini-3-pro-image": "Gemini 3 Pro Image（复杂构图）",
+    "auto": "图片自动路由",
+    "image_standard": "图片标准",
+    "image_pro": "图片专业",
+    "image_ultra": "图片极致",
+    **{key: "旧模型标识（自动映射）" for key in ACCIO_AGENT_LEGACY_IMAGE_MODEL_CODES},
 }
-ACCIO_AGENT_VIDEO_MODEL = "veo-3.1-fast-generate-001"
+ACCIO_AGENT_VIDEO_MODEL = "video_auto"
+ACCIO_AGENT_VIDEO_MODEL_CODES = ("video_auto", "video_standard", "video_pro", "video_ultra")
+ACCIO_AGENT_LEGACY_VIDEO_MODEL = "happyhorse-1.0-video-edit"
 ACCIO_AGENT_VIDEO_PROVIDER = "google-veo"
 ACCIO_AGENT_HAPPYHORSE_PROVIDER = "happyhorse"
 ACCIO_AGENT_HAPPYHORSE_MODELS = {
@@ -52,7 +57,14 @@ ACCIO_AGENT_HAPPYHORSE_MODELS = {
     "happyhorse-1.0-r2v": "r2v",
     "happyhorse-1.0-video-edit": "video-edit",
 }
-ACCIO_AGENT_VIDEO_MODELS = [ACCIO_AGENT_VIDEO_MODEL, *ACCIO_AGENT_HAPPYHORSE_MODELS]
+ACCIO_AGENT_VIDEO_MODELS = [*ACCIO_AGENT_VIDEO_MODEL_CODES, ACCIO_AGENT_LEGACY_VIDEO_MODEL]
+ACCIO_AGENT_VIDEO_MODEL_ALIASES = {
+    "video_auto": "视频自动路由",
+    "video_standard": "视频标准",
+    "video_pro": "视频专业",
+    "video_ultra": "视频超清",
+    ACCIO_AGENT_LEGACY_VIDEO_MODEL: "HappyHorse 视频编辑（兼容）",
+}
 ACCIO_AGENT_VIDEO_RATIOS = {"16:9", "9:16"}
 ACCIO_AGENT_VIDEO_DURATIONS = {4, 6, 8}
 ACCIO_AGENT_VIDEO_RESOLUTIONS = {"720P", "1080P"}
@@ -66,10 +78,11 @@ ACCIO_AGENT_MAX_VIDEO_REFERENCE_BYTES = 250 * 1024 * 1024
 ACCIO_AGENT_MAX_REFERENCE_EDGE = 3840
 ACCIO_AGENT_CDN_DIRECT_UPLOAD_BYTES = 4 * 1024 * 1024
 ACCIO_AGENT_IMAGE_MIN_EDGE = 256
-ACCIO_AGENT_IMAGE_MAX_EDGE = 4096
-ACCIO_AGENT_GEMINI_IMAGE_MAX_EDGE = 2048
-ACCIO_AGENT_IMAGE_RESOLUTIONS = {"1K", "2K", "4K"}
-ACCIO_AGENT_GEMINI_IMAGE_RESOLUTIONS = {"1K", "2K"}
+# Accio 0.36.2 requires the aligned size to remain below 3840 when model_code
+# is supplied, so 3824 is the largest valid edge.
+ACCIO_AGENT_IMAGE_MAX_EDGE = 3824
+ACCIO_AGENT_IMAGE_RESOLUTIONS = {"1K", "2K"}
+ACCIO_AGENT_MEDIA_CATALOG_TTL_SECONDS = 30 * 60
 ACCIO_AGENT_IMAGE_RATIOS = {
     "1:1",
     "2:3",
@@ -82,6 +95,19 @@ ACCIO_AGENT_IMAGE_RATIOS = {
     "16:9",
     "21:9",
 }
+_CANVAS_IMAGE_RATIO_ALIASES = {
+    "square": "1:1",
+    "portrait": "2:3",
+    "landscape": "3:2",
+    "portrait43": "3:4",
+    "landscape43": "4:3",
+    "story": "9:16",
+    "wide": "16:9",
+    "ultrawide": "21:9",
+    "ultratall": "9:21",
+}
+_GPT_IMAGE_RESOLUTIONS = ACCIO_AGENT_IMAGE_RESOLUTIONS | {"AUTO", "CUSTOM"}
+ACCIO_AGENT_IMAGE_MIN_INTERVAL_SECONDS = 3.0
 ACCIO_AGENT_CONTEXT_CACHE_TTL_SECONDS = 60
 ACCIO_AGENT_CONTEXT_FILE_LIMIT = 200
 ACCIO_AGENT_CDN_FAILURE_TTL_SECONDS = 300
@@ -103,10 +129,14 @@ _VIDEO_REMOTE_POLL_LOCK = asyncio.Lock()
 _DIRECT_VIDEO_TASK_IDS: set[str] = set()
 _VIDEO_STATUS_CACHE: Dict[str, Dict[str, Any]] = {}
 _VIDEO_STATUS_LOCKS: Dict[str, asyncio.Lock] = {}
+_ACCIO_MEDIA_MODEL_CATALOG_CACHE: Dict[str, Any] = {}
+_ACCIO_VIDEO_PROVIDER_CATALOG_CACHE: Dict[str, Any] = {}
 _VIDEO_STATUS_CACHE_MAX = 256
 _VIDEO_STATUS_TERMINAL_TTL_SECONDS = 10 * 60
 _VIDEO_STATUS_PENDING_TTL_SECONDS = 5
 _VIDEO_STATUS_UNKNOWN_TTL_SECONDS = 2
+_IMAGE_REQUEST_LOCK: Optional[asyncio.Lock] = None
+_LAST_IMAGE_REQUEST_AT = 0.0
 
 
 def _bounded_cache_set(cache: OrderedDict[str, str], key: str, value: str) -> None:
@@ -147,11 +177,11 @@ def accio_agent_provider_stub() -> Dict[str, Any]:
         "video_models": ACCIO_AGENT_VIDEO_MODELS[:],
         "model_aliases": {
             **ACCIO_AGENT_IMAGE_MODEL_ALIASES,
-            ACCIO_AGENT_VIDEO_MODEL: "Veo 3.1 Fast 图生视频",
-            "happyhorse-1.0-t2v": "HappyHorse 文生视频",
-            "happyhorse-1.0-i2v": "HappyHorse 图生视频",
-            "happyhorse-1.0-r2v": "HappyHorse 参考图生视频",
-            "happyhorse-1.0-video-edit": "HappyHorse 视频编辑",
+            **ACCIO_AGENT_VIDEO_MODEL_ALIASES,
+            "veo-3.1-fast-generate-001": "Veo 3.1 Fast（旧模型标识）",
+            "happyhorse-1.0-t2v": "HappyHorse 文生视频（旧模型标识）",
+            "happyhorse-1.0-i2v": "HappyHorse 图生视频（旧模型标识）",
+            "happyhorse-1.0-r2v": "HappyHorse 参考图生视频（旧模型标识）",
         },
         "experimental": True,
         "requires_accio_desktop": True,
@@ -168,12 +198,30 @@ def is_accio_agent_provider(provider: Any = None, provider_id: str = "") -> bool
 
 
 def _safe_gateway_error(response: httpx.Response) -> str:
+    """Extract a bounded, useful error from a bridge response.
+
+    Accio Desktop can reject a request with an empty body (for example while
+    its session is restarting).  Returning an empty string here used to make
+    the API error end in ``": "`` and gave the caller no actionable signal.
+    """
     try:
         data = response.json()
     except ValueError:
-        return response.text[:300]
+        text = response.text.strip()
+        if text:
+            return text[:300]
+        content_type = response.headers.get("content-type", "").split(";", 1)[0].strip()
+        suffix = f" ({content_type})" if content_type else ""
+        return f"HTTP {response.status_code} response body was empty{suffix}"
     if isinstance(data, dict):
-        return str(data.get("error") or data.get("message") or data.get("detail") or data)[:500]
+        detail = data.get("error") or data.get("message") or data.get("detail")
+        if isinstance(detail, dict):
+            detail = detail.get("message") or detail.get("detail") or detail
+        if detail:
+            return str(detail)[:500]
+        return f"HTTP {response.status_code} response contained no error detail"
+    if data is None or data == "":
+        return f"HTTP {response.status_code} response body was empty"
     return str(data)[:500]
 
 
@@ -198,7 +246,11 @@ async def _gateway_request(method: str, path: str, *, payload: Optional[Dict[str
     if response.is_error:
         detail = _safe_gateway_error(response)
         status = 401 if response.status_code in {401, 403} else 503 if response.status_code >= 500 else response.status_code
-        raise HTTPException(status_code=status, detail=f"Accio Agent bridge rejected the request: {detail}")
+        endpoint = urllib.parse.urlsplit(str(response.request.url)).path or path
+        raise HTTPException(
+            status_code=status,
+            detail=f"Accio Agent bridge rejected the request (HTTP {response.status_code}, {endpoint}): {detail}",
+        )
     try:
         data = response.json()
     except ValueError as exc:
@@ -232,7 +284,6 @@ async def agent_gateway_status() -> Dict[str, Any]:
             "message": "Open Accio Desktop and sign in before using video editing.",
         }
         limitations = [
-            "This Accio version does not expose the native text-to-image bridge.",
             "Reference images are uploaded through the active Accio Desktop session and are not retained by Canvas.",
         ]
         if ready and not context_ready:
@@ -248,7 +299,7 @@ async def agent_gateway_status() -> Dict[str, Any]:
             "directVideoEdit": direct_status,
             "appVersion": str(health.get("appVersion") or ""),
             "capabilities": {
-                "textToImage": False,
+                "textToImage": ready and context_ready,
                 "imageToImage": ready and context_ready,
                 "imageToVideo": ready,
                 "videoEdit": ready and direct_status["ready"],
@@ -568,6 +619,8 @@ async def _public_reference_materials(reference_images: Iterable[Any], *, limit:
 
 async def _video_to_accio_reference(value: Any, *, direct: bool = False) -> str:
     source = _reference_url(value)
+    if direct and source.lower().startswith("data:video/"):
+        return source
     if _is_public_https_url(source):
         return source
     local_path = _local_canvas_asset_path(source)
@@ -698,7 +751,9 @@ def _discover_agent_context() -> Dict[str, str]:
 def _new_image_context() -> Dict[str, str]:
     context = _discover_agent_context()
     return {
-        "message_id": f"canvas-accio-agent-{uuid.uuid4().hex}",
+        # Accio's native image tools attribute each operation to the active
+        # conversation and use a fresh message ID for the image request.
+        "message_id": f"AI_AccioWork_{uuid.uuid4().hex}_{int(time.time() * 1000)}",
         "conversation_id": context["conversation_id"],
         "agent_id": context["agent_id"],
     }
@@ -743,14 +798,29 @@ def _normalize_accio_agent_image_size(size: str) -> tuple[str, str, str]:
     ):
         raise HTTPException(
             status_code=400,
-            detail="Accio Agent gpt-image-2 supports native image edges from 256 to 4096 pixels",
+            detail=f"Accio Agent image dimensions must be between 256 and {ACCIO_AGENT_IMAGE_MAX_EDGE} pixels",
         )
+    # Accio rounds each edge up to 16 pixels and requires the aligned edge to
+    # remain below 3840 when the current model_code route is selected.
     width = min(ACCIO_AGENT_IMAGE_MAX_EDGE, ((width + 15) // 16) * 16)
     height = min(ACCIO_AGENT_IMAGE_MAX_EDGE, ((height + 15) // 16) * 16)
     normalized = f"{width}x{height}"
     longest_edge = max(width, height)
-    resolution = "4K" if longest_edge > ACCIO_AGENT_GEMINI_IMAGE_MAX_EDGE else "2K" if longest_edge > 1536 else "1K"
+    resolution = "2K" if longest_edge > 1536 else "1K"
     return normalized, _aspect_ratio_from_size(normalized), resolution
+
+
+def _canonical_accio_image_ratio(value: str, *, size: str = "") -> str:
+    raw = str(value or "").strip()
+    lowered = raw.lower()
+    if lowered in _CANVAS_IMAGE_RATIO_ALIASES:
+        return _CANVAS_IMAGE_RATIO_ALIASES[lowered]
+    if lowered in {"", "auto"}:
+        return "1:1"
+    if lowered in {"source", "custom"}:
+        normalized, derived, _ = _normalize_accio_agent_image_size(size)
+        return derived if normalized else "1:1"
+    return raw
 
 
 def _accio_agent_image_parameters(
@@ -760,42 +830,67 @@ def _accio_agent_image_parameters(
     resolution: str = "",
 ) -> Dict[str, str]:
     model_id = str(model or ACCIO_AGENT_IMAGE_MODEL).strip()
-    task_type = ACCIO_AGENT_IMAGE_MODELS.get(model_id)
-    if not task_type:
+    model_code = ACCIO_AGENT_LEGACY_IMAGE_MODEL_CODES.get(model_id, model_id)
+    if model_code not in ACCIO_AGENT_IMAGE_MODELS:
         raise HTTPException(status_code=400, detail=f"Unsupported Accio Agent image model: {model_id}")
 
     native_size, derived_ratio, derived_resolution = _normalize_accio_agent_image_size(size)
-    ratio = str(aspect_ratio or derived_ratio).strip()
+    # The native image contract treats explicit pixel dimensions as the source
+    # of truth for aspect ratio, regardless of the selected catalog tier.
+    ratio = derived_ratio if native_size else _canonical_accio_image_ratio(aspect_ratio, size=size)
     if ratio not in ACCIO_AGENT_IMAGE_RATIOS:
         raise HTTPException(
             status_code=400,
             detail=f"Accio Agent image aspect ratio must be one of: {', '.join(sorted(ACCIO_AGENT_IMAGE_RATIOS))}",
         )
-    native_resolution = str(resolution or derived_resolution).strip().upper()
-    allowed_resolutions = (
-        ACCIO_AGENT_IMAGE_RESOLUTIONS
-        if model_id == ACCIO_AGENT_IMAGE_MODEL
-        else ACCIO_AGENT_GEMINI_IMAGE_RESOLUTIONS
-    )
-    if native_resolution not in allowed_resolutions:
-        supported = ", ".join(sorted(allowed_resolutions))
-        raise HTTPException(status_code=400, detail=f"{model_id} image resolution supports only {supported}")
-
+    requested_resolution = str(resolution or "").strip().upper()
+    native_resolution = requested_resolution or derived_resolution
+    if native_resolution in {"AUTO", "CUSTOM", "4K"}:
+        native_resolution = derived_resolution if native_size else "1K"
+    if native_resolution not in ACCIO_AGENT_IMAGE_RESOLUTIONS:
+        supported = ", ".join(sorted(ACCIO_AGENT_IMAGE_RESOLUTIONS))
+        raise HTTPException(status_code=400, detail=f"Accio image resolution supports only {supported}")
     parameters = {
         "aspect_ratio": ratio,
-        "task_type": task_type,
         "resolution": native_resolution,
+        "model_code": model_code,
     }
-    if model_id == ACCIO_AGENT_IMAGE_MODEL and native_size:
+    if native_size:
         parameters["size"] = native_size
-    elif native_size:
-        width, height = (int(value) for value in native_size.split("x", 1))
-        if max(width, height) > ACCIO_AGENT_GEMINI_IMAGE_MAX_EDGE:
-            raise HTTPException(
-                status_code=400,
-                detail=f"{model_id} accepts native 1K or 2K output only; select 2K or smaller",
-            )
     return parameters
+
+
+def _image_request_lock() -> asyncio.Lock:
+    global _IMAGE_REQUEST_LOCK
+    if _IMAGE_REQUEST_LOCK is None:
+        _IMAGE_REQUEST_LOCK = asyncio.Lock()
+    return _IMAGE_REQUEST_LOCK
+
+
+def _image_min_interval_seconds() -> float:
+    try:
+        value = float(os.environ.get("ACCIO_AGENT_IMAGE_MIN_INTERVAL_SECONDS", ""))
+    except (TypeError, ValueError):
+        return ACCIO_AGENT_IMAGE_MIN_INTERVAL_SECONDS
+    return value if value >= 0 else ACCIO_AGENT_IMAGE_MIN_INTERVAL_SECONDS
+
+
+async def _paced_image_gateway_request(
+    payload: Dict[str, Any], *, timeout: float, path: str = "/api/image/edit"
+) -> Dict[str, Any]:
+    """Serialize Accio image requests and leave a short gap between attempts."""
+    global _LAST_IMAGE_REQUEST_AT
+    async with _image_request_lock():
+        minimum_interval = _image_min_interval_seconds()
+        elapsed = time.monotonic() - _LAST_IMAGE_REQUEST_AT
+        if elapsed < minimum_interval:
+            await asyncio.sleep(minimum_interval - elapsed)
+        try:
+            return await _gateway_request("POST", path, payload=payload, timeout=timeout)
+        finally:
+            # Failed calls still consume the pacing window, but are never
+            # retried automatically into the same Sentinel limit window.
+            _LAST_IMAGE_REQUEST_AT = time.monotonic()
 
 
 def _image_url_from_response(data: Dict[str, Any]) -> str:
@@ -826,20 +921,24 @@ async def generate_accio_agent_image(
     model_id = str(model or ACCIO_AGENT_IMAGE_MODEL).strip()
     parameters = _accio_agent_image_parameters(model_id, size, aspect_ratio, resolution)
     reference_urls = await _public_reference_urls(reference_images or [])
-    result = await _gateway_request(
-        "POST",
-        "/api/image/edit",
-        payload={
-            "prompt": str(prompt or "").strip(),
-            "reference_images": reference_urls,
-            **parameters,
-            **_new_image_context(),
-        },
+    path = "/api/image/edit" if reference_urls else "/api/image/generate"
+    task_type = "auto_generation" if reference_urls else "auto"
+    request_payload = {
+        "prompt": str(prompt or "").strip(),
+        "task_type": task_type,
+        **parameters,
+        **_new_image_context(),
+    }
+    if reference_urls:
+        request_payload["reference_images"] = reference_urls
+    result = await _paced_image_gateway_request(
+        payload=request_payload,
         timeout=180,
+        path=path,
     )
     image_url = _image_url_from_response(result)
     if not image_url:
-        raise HTTPException(status_code=502, detail="Accio Agent image edit returned no image URL")
+        raise HTTPException(status_code=502, detail=f"Accio Agent {path.rsplit('/', 1)[-1]} returned no image URL")
     # Infinite Canvas' asynchronous image-task runner consumes the same
     # typed image item used by every other upstream provider. Keep `url` for
     # the standalone custom endpoint while supplying the native `type/value`
@@ -849,86 +948,262 @@ async def generate_accio_agent_image(
         "provider": ACCIO_AGENT_PROVIDER_ID,
         "model": model_id,
         "requested_model": model_id,
-        "routing_mode": parameters["task_type"],
-        "adaptive_routing": model_id == "gemini-3-pro-image",
+        "routing_mode": task_type,
+        "model_code": parameters["model_code"],
+        "adaptive_routing": parameters["model_code"] == "auto",
         "data": [{"url": image_url}],
         "raw": result,
     }
 
 
-async def generate_accio_agent_text_image(*args: Any, **kwargs: Any) -> tuple[Dict[str, str], Dict[str, Any]]:
-    raise HTTPException(status_code=503, detail="This Accio Desktop version does not expose its native image_generate bridge. Text-to-image remains disabled rather than falling back to an i豆 provider.")
+async def generate_accio_agent_text_image(
+    prompt: str,
+    size: str,
+    quality: str,
+    model: str,
+    reference_images: Optional[List[Dict[str, Any]]] = None,
+    aspect_ratio: str = "",
+    resolution: str = "",
+) -> tuple[Dict[str, str], Dict[str, Any]]:
+    return await generate_accio_agent_image(
+        prompt,
+        size,
+        quality,
+        model,
+        reference_images=reference_images,
+        aspect_ratio=aspect_ratio,
+        resolution=resolution,
+    )
 
 
 def _payload_value(payload: Any, name: str, default: Any = None) -> Any:
     return payload.get(name, default) if isinstance(payload, dict) else getattr(payload, name, default)
 
 
+async def _accio_media_model_catalog(media_type: str) -> Dict[str, Dict[str, Any]]:
+    media_type = str(media_type or "").strip().lower()
+    if media_type not in {"image", "video"}:
+        raise HTTPException(status_code=400, detail="Unsupported Accio media catalog type")
+    cached = _ACCIO_MEDIA_MODEL_CATALOG_CACHE.get(media_type)
+    if cached and time.monotonic() - float(cached.get("cached_at") or 0) < ACCIO_AGENT_MEDIA_CATALOG_TTL_SECONDS:
+        return copy.deepcopy(cached.get("models") or {})
+
+    response = await _gateway_request(
+        "POST",
+        "/api/media/catalog",
+        payload={"mediaTypeList": [media_type], "supportAuto": True},
+        timeout=30,
+    )
+    data = response.get("data") if isinstance(response.get("data"), dict) else response
+    if isinstance(data, dict) and data.get("success") is False:
+        raise HTTPException(status_code=503, detail=str(data.get("error") or "Accio media catalog is unavailable"))
+    groups = data.get(media_type) if isinstance(data, dict) else None
+    models: Dict[str, Dict[str, Any]] = {}
+    for group in groups if isinstance(groups, list) else []:
+        model_list = group.get("modelList") if isinstance(group, dict) else None
+        for item in model_list if isinstance(model_list, list) else []:
+            if not isinstance(item, dict):
+                continue
+            code = str(item.get("modelCode") or "").strip()
+            if code:
+                models[code] = copy.deepcopy(item)
+    if not models:
+        raise HTTPException(status_code=503, detail=f"Accio {media_type} media catalog returned no selectable models")
+    _ACCIO_MEDIA_MODEL_CATALOG_CACHE[media_type] = {"cached_at": time.monotonic(), "models": models}
+    return copy.deepcopy(models)
+
+
+async def _accio_video_provider_catalog() -> List[Dict[str, Any]]:
+    cached = _ACCIO_VIDEO_PROVIDER_CATALOG_CACHE
+    if cached and time.monotonic() - float(cached.get("cached_at") or 0) < ACCIO_AGENT_MEDIA_CATALOG_TTL_SECONDS:
+        return copy.deepcopy(cached.get("providers") or [])
+
+    response = await _gateway_request("POST", "/api/video/models", payload={}, timeout=30)
+    data = response.get("data") if isinstance(response.get("data"), list) else []
+    providers: List[Dict[str, Any]] = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        provider = str(item.get("provider") or "").strip()
+        mode_to_model = item.get("modeToModel") if isinstance(item.get("modeToModel"), dict) else {}
+        # `visible` controls whether Accio shows a provider in its picker; a
+        # selectable media model can still route through a hidden provider.
+        # Keep enabled hidden providers in this internal model-to-provider map.
+        if not provider or item.get("enabled") is False:
+            continue
+        normalized_mapping = {
+            str(mode).strip().lower(): str(model).strip()
+            for mode, model in mode_to_model.items()
+            if str(mode).strip() and str(model).strip()
+        }
+        if normalized_mapping:
+            providers.append({"provider": provider, "modeToModel": normalized_mapping})
+    if not providers:
+        raise HTTPException(status_code=503, detail="Accio video model configuration returned no selectable providers")
+
+    _ACCIO_VIDEO_PROVIDER_CATALOG_CACHE.update(
+        {"cached_at": time.monotonic(), "providers": providers}
+    )
+    return copy.deepcopy(providers)
+
+
+async def _accio_video_provider_for_model(model_id: str, mode: str) -> str:
+    """Resolve Accio's provider discriminator from its current video model map."""
+    value = str(model_id or "").strip()
+    mode_id = str(mode or "").strip().lower()
+    providers = await _accio_video_provider_catalog()
+    matches = [
+        item["provider"]
+        for item in providers
+        if (item.get("modeToModel") or {}).get(mode_id) == value
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Accio video provider configuration has no {mode_id} route for model {value}",
+        )
+    raise HTTPException(
+        status_code=503,
+        detail=f"Accio video provider configuration has an ambiguous {mode_id} route for model {value}",
+    )
+
+
 async def _video_request_payload(payload: Any) -> Dict[str, Any]:
-    model = str(_payload_value(payload, "model", "") or ACCIO_AGENT_VIDEO_MODEL).strip()
-    ratio = str(_payload_value(payload, "aspect_ratio", "") or "16:9").strip()
-    resolution = str(_payload_value(payload, "resolution", "") or ACCIO_AGENT_VIDEO_RESOLUTION).strip().upper()
+    model_code = str(_payload_value(payload, "model", "") or ACCIO_AGENT_VIDEO_MODEL).strip()
     prompt = str(_payload_value(payload, "prompt", "") or "").strip()
     if not prompt:
         raise HTTPException(status_code=400, detail="Video prompt is required")
-    try:
-        duration = int(_payload_value(payload, "duration", 4) or 4)
-    except (TypeError, ValueError):
-        duration = 4
     images = _payload_value(payload, "images", []) or []
-    if model == ACCIO_AGENT_VIDEO_MODEL:
-        if ratio not in ACCIO_AGENT_VIDEO_RATIOS:
-            raise HTTPException(status_code=400, detail="Google Veo supports only 16:9 and 9:16")
-        if duration not in ACCIO_AGENT_VIDEO_DURATIONS:
-            raise HTTPException(status_code=400, detail="Google Veo supports only 4, 6, or 8 seconds")
-        if resolution not in ACCIO_AGENT_VIDEO_RESOLUTIONS:
-            raise HTTPException(status_code=400, detail="Google Veo supports only 720P or 1080P")
-        image_url = (await _public_reference_urls(images, limit=1))[0]
-        return {"provider": ACCIO_AGENT_VIDEO_PROVIDER, "model": ACCIO_AGENT_VIDEO_MODEL, "mode": "i2v", "duration": duration, "ratio": ratio, "resolution": resolution, "prompt": prompt, "image_url": image_url, "mediaList": [{"type": "first_frame", "url": image_url}]}
-    mode = ACCIO_AGENT_HAPPYHORSE_MODELS.get(model)
-    if not mode:
-        raise HTTPException(status_code=400, detail=f"Unsupported Accio Agent video model: {model}")
-    if ratio not in ACCIO_AGENT_HAPPYHORSE_RATIOS:
-        raise HTTPException(status_code=400, detail="HappyHorse supports 16:9, 9:16, 4:3, 3:4, or 1:1")
-    if not 3 <= duration <= 15:
-        raise HTTPException(status_code=400, detail="HappyHorse supports 3 to 15 seconds")
-    if resolution not in ACCIO_AGENT_HAPPYHORSE_RESOLUTIONS:
-        raise HTTPException(status_code=400, detail="HappyHorse supports only 720P or 1080P")
-    request = {"provider": ACCIO_AGENT_HAPPYHORSE_PROVIDER, "model": model, "mode": mode, "duration": duration, "resolution": resolution, "prompt": prompt}
-    if mode == "t2v":
-        return {**request, "ratio": ratio}
-    if mode == "i2v":
-        materials = await _public_reference_materials(images, limit=2)
-        image_urls = [url for url, _ in materials]
-        has_explicit_roles = any(role for _, role in materials)
-        media_list = []
-        for index, (url, explicit_role) in enumerate(materials):
-            role = explicit_role
-            if not role:
-                role = "first_frame" if index == 0 else "last_frame" if index == 1 and not has_explicit_roles else "reference_image"
-            media_list.append({"type": role, "url": url})
-        return {**request, "image_urls": image_urls, "image_url": image_urls[0], "mediaList": media_list}
-    if mode == "r2v":
-        reference_images = await _public_reference_urls(images, limit=9)
-        return {**request, "ratio": ratio, "reference_images": reference_images, "mediaList": [{"type": "reference_image", "url": url} for url in reference_images]}
     videos = _payload_value(payload, "videos", []) or []
-    if not videos:
-        raise HTTPException(status_code=422, detail="HappyHorse Video Edit requires one source video")
-    reference_images = await _public_reference_urls(images, limit=9) if images else []
-    video_url = await _video_to_accio_reference(videos[0], direct=bool(reference_images))
-    if not reference_images:
-        return {**request, "video_url": video_url, "mediaList": [{"type": "video", "url": video_url}]}
-    return {
-        **request,
-        "video_url": video_url,
-        "image_url": reference_images[0],
-        "image_urls": reference_images,
-        "reference_images": reference_images,
-        "mediaList": [
-            {"type": "video", "url": video_url},
-            *({"type": "reference_image", "url": url} for url in reference_images),
-        ],
+    ratio = str(_payload_value(payload, "aspect_ratio", "") or _payload_value(payload, "ratio", "") or "").strip()
+    raw_duration = _payload_value(payload, "duration", None)
+    raw_resolution = str(_payload_value(payload, "resolution", "") or "").strip().upper()
+
+    # The old video-edit route is a Phoenix-specific compatibility path. The
+    # current media catalog does not advertise video-edit as a standard mode.
+    if model_code == ACCIO_AGENT_LEGACY_VIDEO_MODEL:
+        try:
+            duration = int(raw_duration if raw_duration is not None else 3)
+        except (TypeError, ValueError):
+            duration = 3
+        if not 3 <= duration <= 15:
+            raise HTTPException(status_code=400, detail="HappyHorse Video Edit supports 3 to 15 seconds")
+        if not videos:
+            raise HTTPException(status_code=422, detail="HappyHorse Video Edit requires one source video")
+        video_url = await _video_to_accio_reference(videos[0], direct=True)
+        reference_images = await _public_reference_urls(images, limit=9) if images else []
+        request: Dict[str, Any] = {
+            "provider": ACCIO_AGENT_HAPPYHORSE_PROVIDER,
+            "model": ACCIO_AGENT_LEGACY_VIDEO_MODEL,
+            "mode": "video-edit",
+            "duration": duration,
+            "resolution": raw_resolution or "720P",
+            "prompt": prompt,
+            "ratio": ratio or "16:9",
+            "video_url": video_url,
+            "mediaList": [{"type": "video", "url": video_url}],
+        }
+        if reference_images:
+            request.update(
+                {
+                    "image_url": reference_images[0],
+                    "image_urls": reference_images,
+                    "reference_images": reference_images,
+                    "mediaList": [
+                        {"type": "video", "url": video_url},
+                        *({"type": "reference_image", "url": url} for url in reference_images),
+                    ],
+                }
+            )
+        return request
+
+    if model_code not in ACCIO_AGENT_VIDEO_MODEL_CODES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported Accio video catalog model: {model_code}. Refresh the model list and choose a current video tier.",
+        )
+    if videos:
+        raise HTTPException(
+            status_code=422,
+            detail="The current Accio video catalog supports text-to-video, image-to-video, and reference-image-to-video; video editing requires the HappyHorse Video Edit compatibility model.",
+        )
+
+    catalog = await _accio_media_model_catalog("video")
+    selected_model = catalog.get(model_code)
+    if not selected_model:
+        raise HTTPException(status_code=400, detail=f"Accio video model code is no longer available: {model_code}")
+    if selected_model.get("enabled") is False or selected_model.get("locked") is True:
+        raise HTTPException(status_code=400, detail=f"Accio video model is not selectable: {model_code}")
+    capabilities = selected_model.get("capabilities") if isinstance(selected_model.get("capabilities"), dict) else {}
+    mode_to_model = selected_model.get("modeToModel") if isinstance(selected_model.get("modeToModel"), dict) else {}
+
+    requested_mode = str(_payload_value(payload, "mode", "") or "").strip().lower()
+    mode = requested_mode or ("r2v" if len(images) > 2 else "i2v" if images else "t2v")
+    supported_modes = capabilities.get("modes") if isinstance(capabilities.get("modes"), list) else list(mode_to_model)
+    model_id = str(mode_to_model.get(mode) or "").strip()
+    if mode not in supported_modes or not model_id:
+        supported = ", ".join(str(item) for item in supported_modes)
+        raise HTTPException(status_code=400, detail=f"{model_code} does not support mode {mode}; supported modes: {supported}")
+    provider = await _accio_video_provider_for_model(model_id, mode)
+
+    duration_values = capabilities.get("durations") if isinstance(capabilities.get("durations"), list) else []
+    default_duration = capabilities.get("defaultDuration")
+    try:
+        duration = int(raw_duration if raw_duration is not None else default_duration or 10)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Accio video duration must be an integer")
+    if duration_values and duration not in duration_values:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{model_code} supports durations: {', '.join(str(item) for item in duration_values)} seconds",
+        )
+
+    ratios = capabilities.get("ratios") if isinstance(capabilities.get("ratios"), list) else []
+    ratio = ratio or str(capabilities.get("defaultRatio") or "16:9")
+    if ratios and ratio not in ratios:
+        raise HTTPException(status_code=400, detail=f"{model_code} supports aspect ratios: {', '.join(str(item) for item in ratios)}")
+
+    resolutions = capabilities.get("resolutions") if isinstance(capabilities.get("resolutions"), list) else []
+    resolution = raw_resolution or str(capabilities.get("defaultResolution") or "720P")
+    if resolutions and resolution not in resolutions:
+        raise HTTPException(status_code=400, detail=f"{model_code} supports resolutions: {', '.join(str(item) for item in resolutions)}")
+
+    request = {
+        "provider": provider,
+        "mode": mode,
+        "prompt": prompt,
+        "duration": duration,
+        "ratio": ratio,
+        "resolution": resolution,
     }
+
+    if mode == "i2v":
+        i2v_capabilities = capabilities.get("i2v") if isinstance(capabilities.get("i2v"), dict) else {}
+        max_images = int(i2v_capabilities.get("maxImages") or 1)
+        image_materials = await _public_reference_materials(images, limit=max_images)
+        if not image_materials:
+            raise HTTPException(status_code=422, detail=f"{model_code} image-to-video requires a first-frame image")
+        first_frames = [url for url, role in image_materials if role == "first_frame"]
+        last_frames = [url for url, role in image_materials if role == "last_frame"]
+        unassigned = [url for url, role in image_materials if role not in {"first_frame", "last_frame"}]
+        image_urls = first_frames + unassigned + last_frames
+        if not image_urls:
+            image_urls = [url for url, _ in image_materials]
+        request["image_url"] = image_urls[0]
+        if len(image_urls) > 1:
+            request["image_urls"] = image_urls
+    elif mode == "r2v":
+        r2v_capabilities = capabilities.get("r2v") if isinstance(capabilities.get("r2v"), dict) else {}
+        max_images = int(r2v_capabilities.get("maxReferenceImages") or 9)
+        reference_images = await _public_reference_urls(images, limit=max_images)
+        if not reference_images:
+            raise HTTPException(status_code=422, detail=f"{model_code} reference-image-to-video requires at least one reference image")
+        request["reference_images"] = reference_images
+    elif images:
+        raise HTTPException(status_code=422, detail=f"{model_code} text-to-video mode does not accept image references")
+    return request
 
 
 async def estimate_accio_agent_video(payload: Any) -> Dict[str, Any]:
@@ -1110,6 +1385,7 @@ async def query_accio_agent_video(task_id: str, upstream_route: str = "") -> Dic
 
 
 async def submit_accio_agent_video(payload: Any) -> Dict[str, Any]:
+    selected_model_code = str(_payload_value(payload, "model", "") or ACCIO_AGENT_VIDEO_MODEL).strip()
     request_payload = await _video_request_payload(payload)
     direct_video_edit = is_direct_video_edit_payload(request_payload)
     if direct_video_edit:
@@ -1141,7 +1417,9 @@ async def submit_accio_agent_video(payload: Any) -> Dict[str, Any]:
         "upstream_route": upstream_route,
         "estimate": estimate.get("data") or estimate,
         "request": {
-            "model": request_payload["model"],
+            "provider": request_payload.get("provider") or "",
+            "model": request_payload.get("model") or selected_model_code,
+            "model_code": request_payload.get("model") or selected_model_code,
             "mode": request_payload["mode"],
             "duration": request_payload["duration"],
             # HappyHorse I2V follows the first-frame aspect ratio; its native

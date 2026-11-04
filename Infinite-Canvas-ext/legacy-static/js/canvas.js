@@ -9153,7 +9153,7 @@ function renderVideoBody(node){
                 </label>
                 <label class="field" style="flex:1">
                     <div class="setting-title">${tr('canvas.videoAspect')}</div>
-                    <select class="select-lite video-aspect compact-select" ${happyHorseI2V ? 'disabled title="Uses the first reference image aspect ratio"' : ''}>
+                    <select class="select-lite video-aspect compact-select" ${Boolean(node._videoAspectFollowsSource) ? 'disabled title="Uses the first reference image aspect ratio"' : ''}>
                         ${aspectOptions.map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}
                     </select>
                 </label>

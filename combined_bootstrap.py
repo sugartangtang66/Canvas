@@ -48,7 +48,11 @@ def _load_bootstrap(name: str, path: str):
     return module
 
 
-# 1) Colleague plugin group first (it owns upstream.API_ENV_FILE / api.env).
-_load_bootstrap("colleague_ext_bootstrap", os.path.join(COLLEAGUE_EXT, "ext_bootstrap.py"))
+# 1) Colleague plugin group first (it owns upstream.API_ENV_FILE / api.env + TK / Ziniao).
+_tk_bootstrap_path = os.path.join(COLLEAGUE_EXT, "services", "tk", "tk_bootstrap.py")
+if os.path.isfile(_tk_bootstrap_path):
+    _load_bootstrap("colleague_ext_bootstrap", _tk_bootstrap_path)
+else:
+    _load_bootstrap("colleague_ext_bootstrap", os.path.join(COLLEAGUE_EXT, "ext_bootstrap.py"))
 # 2) User's feng plugin group (/feng static, video-clip API, canvas injection).
 _load_bootstrap("feng_ext_bootstrap", os.path.join(FENG_EXT, "ext_bootstrap.py"))

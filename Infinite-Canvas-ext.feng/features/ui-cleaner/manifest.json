@@ -1,13 +1,12 @@
 {
   "name": "ui-cleaner",
-  "displayName": "UI 界面净化与兼容修复",
+  "displayName": "UI 界面净化与右键菜单分类",
   "version": "1.0.0",
   "enabled": true,
-  "description": "精简首页侧边栏不常用功能，仅保留无限画布与素材库；隐藏底部作者署名与版本号；精简右键新建菜单；注入全局变量垫片修复视频节点。",
+  "description": "精简侧边栏不常用功能，仅保留无限画布和素材库；隐藏原作者信息；并为画布右键菜单提供清晰的结构化分类展示。",
   "targets": [
     "index.html",
     "canvas.html",
-    "smart-canvas.html",
-    "canvas-list.html"
+    "smart-canvas.html"
   ]
 }

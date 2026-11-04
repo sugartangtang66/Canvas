@@ -1,27 +1,66 @@
 /* ==========================================================================
-   UI 界面净化 - 侧边栏与菜单精简样式
+   UI Cleaner & Sidebar Purification
    ========================================================================== */
 
-/* 1. 首页左侧侧边栏 - 隐藏不常用本地功能、在线生图与 GPT 对话 */
+/* 1. 首页控制台侧边栏净化：隐藏本地功能、在线生图、GPT对话，仅保留无限画布和素材库 */
 #local-nav-toggle,
 #local-nav-group,
-nav > .nav-item[onclick*="'online'"],
-nav > .nav-item[onclick*="'gpt-chat'"],
-nav > div[style*="width:32px"][style*="height:1px"],
-nav > div[style*="height:1px"][style*="margin:8px auto"] {
+nav .nav-fold-toggle,
+nav .nav-fold-group,
+nav .nav-item[onclick*="switchUI(this, 'zimage')"],
+nav .nav-item[onclick*="switchUI(this, 'enhance')"],
+nav .nav-item[onclick*="switchUI(this, 'klein')"],
+nav .nav-item[onclick*="switchUI(this, 'angle')"],
+nav .nav-item[onclick*="switchUI(this, 'online')"],
+nav .nav-item[onclick*="switchUI(this, 'gpt-chat')"],
+nav > div[style*="height:1px"] {
     display: none !important;
 }
 
-/* 2. 首页左侧侧边栏底部 - 隐藏版本号与作者署名模块 */
+/* 2. 首页侧边栏底部信息隐藏：版本号、作者署名与社交外链 */
 #project-version-badge,
-.author-box {
+.project-version-badge,
+.author-box,
+.author-content-wrap,
+.author-name-lite,
+.social-row-lite {
     display: none !important;
 }
 
-/* 3. 画布右键新建菜单 - 隐藏不常用的 ModelScope生成与 RunningHub生成 */
-#createMenu .menu-btn[onclick*="'msgen'"],
-#createMenu .menu-btn[onclick*="'rh'"],
-#linkCreateMenu .menu-btn[onclick*="'msgen'"],
-#linkCreateMenu .menu-btn[onclick*="'rh'"] {
-    display: none !important;
+/* 3. 画布右键菜单分类与结构美化 */
+#createMenu.create-menu {
+    width: 220px !important;
+    max-height: calc(100vh - 24px) !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain !important;
+    padding: 6px !important;
+    border-radius: 14px !important;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16) !important;
+}
+
+.menu-category-header {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 10px 4px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #94a3b8;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    user-select: none;
+    border-top: 1px solid rgba(226, 232, 240, 0.6);
+    margin-top: 4px;
+}
+
+.menu-category-header:first-child {
+    border-top: none;
+    margin-top: 0;
+    padding-top: 2px;
+}
+
+.theme-dark .menu-category-header,
+.studio-theme-dark .menu-category-header {
+    color: #64748b;
+    border-top-color: rgba(255, 255, 255, 0.08);
 }

@@ -1,19 +1,17 @@
+/*!
+ * script.js — ComfyUI 风格多级级联收纳菜单与 UI 净化
+ * (Infinite-Canvas-ext.feng)
+ */
 (function () {
     'use strict';
 
     // 1. 全局兼容垫片：防止同事插件未定义变量导致视频生成卡死
     window.happyHorseI2V = false;
 
-    // 2. 右键菜单分类组织逻辑
+    // 2. 5 大核心精简分类规则定义
     const CATEGORIES = [
         {
-            title: '🚀 发布与调度',
-            match: function (btn, text) {
-                return btn.dataset.zcCreate || btn.dataset.zmpCreate || btn.dataset.tkPublishCreate || btn.dataset.batchRunnerV2Create ||
-                    text.includes('TikTok') || text.includes('紫鸟') || text.includes('排期发布') || text.includes('批量运行');
-            }
-        },
-        {
+            key: 'input',
             title: '📁 基础与输入',
             match: function (btn, text) {
                 const click = btn.getAttribute('onclick') || '';
@@ -22,119 +20,331 @@
             }
         },
         {
+            key: 'generation',
             title: '🎨 图像与视频生成',
             match: function (btn, text) {
                 const click = btn.getAttribute('onclick') || '';
                 return click.includes("'generator'") || click.includes("'video'") || click.includes("'msgen'") || click.includes("'rh'") || click.includes("'comfy'") || click.includes("'ltxDirector'") ||
-                    text.includes('API生成') || text.includes('视频生成') || text.includes('Modelscope') || text.includes('RH') || text.includes('RunningHub') || text.includes('ComfyUI') || text.includes('LTX');
+                    text.includes('API生成') || text.includes('视频生成') || text.includes('Modelscope') || text.includes('RunningHub') || text.includes('ComfyUI') || text.includes('LTX');
             }
         },
         {
+            key: 'enhancement',
+            title: '✨ 图像精修与增强',
+            match: function (btn, text) {
+                return btn.dataset.fengMattingMenu || btn.dataset.fengUpscaleMenu || btn.dataset.fengOutpaintMenu ||
+                    text.includes('抠图') || text.includes('扩图') || text.includes('放大') || text.includes('超分') || text.includes('Outpaint') || text.includes('Matting') || text.includes('Upscale');
+            }
+        },
+        {
+            key: 'tools',
             title: '🛠️ 工具与中转',
             match: function (btn, text) {
                 const click = btn.getAttribute('onclick') || '';
                 return click.includes("'router'") || click.includes("'output'") ||
                     text.includes('路由中转') || text.includes('Output');
             }
+        },
+        {
+            key: 'publish',
+            title: '🚀 发布与调度',
+            match: function (btn, text) {
+                return btn.dataset.zcCreate || btn.dataset.zmpCreate || btn.dataset.tkPublishCreate || btn.dataset.batchRunnerV2Create ||
+                    text.includes('TikTok') || text.includes('紫鸟') || text.includes('排期发布') || text.includes('批量运行');
+            }
         }
     ];
 
-    function categorizeCreateMenu() {
+    let cachedButtonsMap = new Map(); // 保持原始按钮引用的克隆备份
+
+    /* 构建并组织 ComfyUI 风格的多级级联菜单 */
+    function buildComfyMenu() {
         const menu = document.getElementById('createMenu');
         if (!menu) return;
 
-        // 获取菜单中所有的按钮
+        // 收集所有挂载在菜单上的真实按钮
         const buttons = Array.from(menu.querySelectorAll('button.menu-btn'));
-        if (!buttons.length) return;
+        if (!buttons.length && cachedButtonsMap.size === 0) return;
 
-        // 如果已经分类过，且按钮数量未增加，则无需重复组织
-        if (menu.dataset.categorized && menu.querySelectorAll('.menu-category-header').length >= 3) {
-            return;
-        }
+        // 记录或更新按钮缓存
+        buttons.forEach(btn => {
+            const text = (btn.innerText || btn.textContent || '').trim();
+            if (text && !cachedButtonsMap.has(text)) {
+                cachedButtonsMap.set(text, btn.cloneNode(true));
+            }
+        });
 
-        // 清空原有的分类标题
-        menu.querySelectorAll('.menu-category-header').forEach(el => el.remove());
-
-        // 将按钮按分类放入对应组
+        // 按分类对按钮归组
         const groups = {};
-        CATEGORIES.forEach(cat => { groups[cat.title] = []; });
+        CATEGORIES.forEach(cat => { groups[cat.key] = []; });
         const others = [];
 
-        buttons.forEach(btn => {
+        // 优先使用当前 menu 里的 buttons，若无则使用缓存
+        const sourceButtons = buttons.length > 0 ? buttons : Array.from(cachedButtonsMap.values()).map(b => b.cloneNode(true));
+
+        sourceButtons.forEach(btn => {
             const text = (btn.innerText || btn.textContent || '').trim();
             let matched = false;
             for (const cat of CATEGORIES) {
                 if (cat.match(btn, text)) {
-                    groups[cat.title].push(btn);
+                    groups[cat.key].push(btn);
                     matched = true;
                     break;
                 }
             }
             if (!matched) {
-                others.push(btn);
-            }
-        });
-
-        // 重新按分类顺序挂载
-        menu.innerHTML = '';
-        CATEGORIES.forEach(cat => {
-            const list = groups[cat.title];
-            if (list && list.length > 0) {
-                const header = document.createElement('div');
-                header.className = 'menu-category-header';
-                header.textContent = cat.title;
-                menu.appendChild(header);
-                list.forEach(btn => menu.appendChild(btn));
-            }
-        });
-
-        if (others.length > 0) {
-            const header = document.createElement('div');
-            header.className = 'menu-category-header';
-            header.textContent = '📦 其他';
-            menu.appendChild(header);
-            others.forEach(btn => menu.appendChild(btn));
-        }
-
-        menu.dataset.categorized = '1';
-        if (typeof window.refreshIcons === 'function') {
-            try { window.refreshIcons(menu); } catch (_) {}
-        }
-    }
-
-    // 监听右键菜单打开事件
-    function initMenuObserver() {
-        const menu = document.getElementById('createMenu');
-        if (!menu) {
-            setTimeout(initMenuObserver, 300);
-            return;
-        }
-
-        // 首次尝试整理
-        categorizeCreateMenu();
-
-        // 当 class 变为 open 时重新分类检查
-        const observer = new MutationObserver(mutations => {
-            for (const m of mutations) {
-                if (m.type === 'attributes' && m.attributeName === 'class') {
-                    if (menu.classList.contains('open')) {
-                        categorizeCreateMenu();
-                    }
-                } else if (m.type === 'childList') {
-                    // 如果有新按钮被动态追加
-                    if (!menu.dataset.categorized) {
-                        categorizeCreateMenu();
-                    }
+                // 如果是新特性按钮优先归入精修增强或其它
+                if (text.includes('抠图') || text.includes('扩图') || text.includes('放大')) {
+                    groups['enhancement'].push(btn);
+                } else {
+                    others.push(btn);
                 }
             }
         });
 
-        observer.observe(menu, { attributes: true, childList: true });
+        // 清空原菜单内容并构建 ComfyUI 级联 DOM 结构
+        menu.innerHTML = '';
+        menu.classList.add('comfy-cascading-menu');
+
+        // 1. 顶部搜索框
+        const searchWrap = document.createElement('div');
+        searchWrap.className = 'comfy-menu-search-wrap';
+        searchWrap.style.position = 'relative';
+
+        const searchIcon = document.createElement('span');
+        searchIcon.className = 'comfy-menu-search-icon';
+        searchIcon.textContent = '🔍';
+
+        const searchInput = document.createElement('input');
+        searchInput.type = 'text';
+        searchInput.className = 'comfy-menu-search-input';
+        searchInput.placeholder = '搜索节点 (按名称/功能)...';
+        searchInput.autocomplete = 'off';
+
+        searchWrap.appendChild(searchIcon);
+        searchWrap.appendChild(searchInput);
+        menu.appendChild(searchWrap);
+
+        // 2. 分类折叠列表容器
+        const categoriesContainer = document.createElement('div');
+        categoriesContainer.className = 'comfy-categories-container';
+        categoriesContainer.style.display = 'flex';
+        categoriesContainer.style.flexDirection = 'column';
+        categoriesContainer.style.gap = '2px';
+
+        // 3. 搜索结果面板容器（默认隐藏）
+        const searchResultsContainer = document.createElement('div');
+        searchResultsContainer.className = 'comfy-search-results';
+        searchResultsContainer.style.display = 'none';
+
+        // 挂载各分类及二级子菜单
+        CATEGORIES.forEach(cat => {
+            const btnList = groups[cat.key];
+            if (!btnList || btnList.length === 0) return;
+
+            const catItem = document.createElement('div');
+            catItem.className = 'comfy-cat-item';
+            catItem.setAttribute('data-cat-key', cat.key);
+
+            const titleSpan = document.createElement('span');
+            titleSpan.className = 'comfy-cat-title';
+            titleSpan.textContent = cat.title;
+
+            const arrowSpan = document.createElement('span');
+            arrowSpan.className = 'comfy-cat-arrow';
+            arrowSpan.textContent = '›';
+
+            // 二级子菜单浮层面板
+            const subPanel = document.createElement('div');
+            subPanel.className = 'comfy-submenu-panel';
+
+            btnList.forEach(origBtn => {
+                const subBtn = origBtn.cloneNode(true);
+                // 确保点击事件透传
+                subBtn.onclick = function (e) {
+                    e.stopPropagation();
+                    closeComfyMenu();
+                    if (typeof origBtn.onclick === 'function') {
+                        origBtn.onclick.call(origBtn, e);
+                    } else if (origBtn.getAttribute('onclick')) {
+                        try { eval(origBtn.getAttribute('onclick')); } catch (_) {}
+                    } else {
+                        origBtn.click();
+                    }
+                };
+                subPanel.appendChild(subBtn);
+            });
+
+            catItem.appendChild(titleSpan);
+            catItem.appendChild(arrowSpan);
+            catItem.appendChild(subPanel);
+
+            // 悬停时检测视口边缘并智能避让
+            catItem.addEventListener('mouseenter', function () {
+                const rect = catItem.getBoundingClientRect();
+                const subWidth = 210;
+                if (rect.right + subWidth > window.innerWidth) {
+                    subPanel.classList.add('flip-left');
+                } else {
+                    subPanel.classList.remove('flip-left');
+                }
+            });
+
+            categoriesContainer.appendChild(catItem);
+        });
+
+        // 挂载其他未分类项（若有）
+        if (others.length > 0) {
+            const catItem = document.createElement('div');
+            catItem.className = 'comfy-cat-item';
+
+            const titleSpan = document.createElement('span');
+            titleSpan.className = 'comfy-cat-title';
+            titleSpan.textContent = '📦 其他扩展';
+
+            const arrowSpan = document.createElement('span');
+            arrowSpan.className = 'comfy-cat-arrow';
+            arrowSpan.textContent = '›';
+
+            const subPanel = document.createElement('div');
+            subPanel.className = 'comfy-submenu-panel';
+            others.forEach(origBtn => {
+                const subBtn = origBtn.cloneNode(true);
+                subBtn.onclick = function (e) {
+                    e.stopPropagation();
+                    closeComfyMenu();
+                    origBtn.click();
+                };
+                subPanel.appendChild(subBtn);
+            });
+
+            catItem.appendChild(titleSpan);
+            catItem.appendChild(arrowSpan);
+            catItem.appendChild(subPanel);
+            categoriesContainer.appendChild(catItem);
+        }
+
+        menu.appendChild(categoriesContainer);
+        menu.appendChild(searchResultsContainer);
+
+        // 4. 实时搜索过滤逻辑
+        searchInput.addEventListener('input', function () {
+            const query = (searchInput.value || '').trim().toLowerCase();
+            if (!query) {
+                categoriesContainer.style.display = 'flex';
+                searchResultsContainer.style.display = 'none';
+                searchResultsContainer.innerHTML = '';
+                return;
+            }
+
+            categoriesContainer.style.display = 'none';
+            searchResultsContainer.style.display = 'flex';
+            searchResultsContainer.innerHTML = '';
+
+            const allBtns = Array.from(categoriesContainer.querySelectorAll('button.menu-btn'));
+            const matched = allBtns.filter(btn => {
+                const text = (btn.innerText || btn.textContent || '').toLowerCase();
+                return text.includes(query);
+            });
+
+            if (matched.length === 0) {
+                searchResultsContainer.innerHTML = '<div class="comfy-empty-hint">未找到匹配节点</div>';
+            } else {
+                matched.forEach(origBtn => {
+                    const item = origBtn.cloneNode(true);
+                    item.onclick = function (e) {
+                        e.stopPropagation();
+                        closeComfyMenu();
+                        origBtn.click();
+                    };
+                    searchResultsContainer.appendChild(item);
+                });
+            }
+        });
+
+        // 回车默认触发第一个匹配项
+        searchInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                const firstBtn = searchResultsContainer.querySelector('button.menu-btn');
+                if (firstBtn) {
+                    e.preventDefault();
+                    firstBtn.click();
+                }
+            }
+        });
+
+        // 图标刷新
+        if (typeof window.refreshIconsSoon === 'function') {
+            try { window.refreshIconsSoon(); } catch (_) {}
+        } else if (typeof lucide !== 'undefined' && lucide.createIcons) {
+            try { lucide.createIcons(); } catch (_) {}
+        }
+    }
+
+    function closeComfyMenu() {
+        const menu = document.getElementById('createMenu');
+        if (menu) {
+            menu.classList.remove('open');
+            menu.style.display = 'none';
+        }
+        if (typeof window.closeCreateMenu === 'function') {
+            try { window.closeCreateMenu(); } catch (_) {}
+        }
+    }
+
+    // 监听原生 openCreateMenu 并自动重构
+    function hookCreateMenu() {
+        const origOpenCreateMenu = window.openCreateMenu;
+        if (typeof origOpenCreateMenu === 'function') {
+            window.openCreateMenu = function () {
+                var res = origOpenCreateMenu.apply(this, arguments);
+                setTimeout(function () {
+                    buildComfyMenu();
+                    const menu = document.getElementById('createMenu');
+                    if (menu) {
+                        // 确保菜单位置在视口内
+                        const rect = menu.getBoundingClientRect();
+                        if (rect.bottom > window.innerHeight - 20) {
+                            menu.style.top = Math.max(10, window.innerHeight - rect.height - 20) + 'px';
+                        }
+                        if (rect.right > window.innerWidth - 220) {
+                            menu.style.left = Math.max(10, window.innerWidth - 230) + 'px';
+                        }
+                        const searchInp = menu.querySelector('.comfy-menu-search-input');
+                        if (searchInp) {
+                            searchInp.value = '';
+                            const cats = menu.querySelector('.comfy-categories-container');
+                            const resPan = menu.querySelector('.comfy-search-results');
+                            if (cats) cats.style.display = 'flex';
+                            if (resPan) resPan.style.display = 'none';
+                        }
+                    }
+                }, 10);
+                return res;
+            };
+        }
+
+        // MutationObserver 监听 class 变化
+        const menu = document.getElementById('createMenu');
+        if (menu) {
+            const observer = new MutationObserver(mutations => {
+                for (const m of mutations) {
+                    if (m.type === 'attributes' && m.attributeName === 'class') {
+                        if (menu.classList.contains('open') && !menu.querySelector('.comfy-menu-search-wrap')) {
+                            buildComfyMenu();
+                        }
+                    }
+                }
+            });
+            observer.observe(menu, { attributes: true });
+        }
     }
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initMenuObserver);
+        document.addEventListener('DOMContentLoaded', hookCreateMenu);
     } else {
-        initMenuObserver();
+        hookCreateMenu();
     }
+
+    console.log('[FengFeatures] ComfyUI 风格多级级联收纳菜单 (Cascading Menu) 挂载就绪');
 })();

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   UI Cleaner & Sidebar Purification
+   UI Cleaner & ComfyUI-style Cascading Right-Click Menu
    ========================================================================== */
 
 /* 1. 首页控制台侧边栏净化：隐藏本地功能、在线生图、GPT对话，仅保留无限画布和素材库 */
@@ -27,40 +27,191 @@ nav > div[style*="height:1px"] {
     display: none !important;
 }
 
-/* 3. 画布右键菜单分类与结构美化 */
+/* ==========================================================================
+   3. ComfyUI 风格多级级联收纳菜单 (Cascading Menu)
+   ========================================================================== */
 #createMenu.create-menu {
-    width: 220px !important;
-    max-height: calc(100vh - 24px) !important;
-    overflow-y: auto !important;
-    overscroll-behavior: contain !important;
+    width: 210px !important;
+    min-width: 210px !important;
+    max-height: none !important;
+    overflow: visible !important;
     padding: 6px !important;
-    border-radius: 14px !important;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16) !important;
+    border-radius: 12px !important;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
+    background: var(--bg-card, #1e293b) !important;
+    backdrop-filter: blur(16px) !important;
+    position: fixed !important;
+    z-index: 9999 !important;
+    display: none;
+    flex-direction: column;
+    gap: 2px;
 }
 
-.menu-category-header {
+#createMenu.create-menu.open {
+    display: flex !important;
+}
+
+/* 顶部搜索框 */
+.comfy-menu-search-wrap {
+    padding: 2px 4px 6px 4px;
+    border-bottom: 1px solid var(--line, rgba(255, 255, 255, 0.08));
+    margin-bottom: 4px;
+}
+
+.comfy-menu-search-input {
+    width: 100%;
+    box-sizing: border-box;
+    background: var(--soft, #0f172a);
+    color: var(--text, #f8fafc);
+    border: 1px solid var(--line, #334155);
+    border-radius: 6px;
+    padding: 6px 8px 6px 26px;
+    font-size: 11.5px;
+    outline: none;
+    transition: all 0.15s ease;
+}
+
+.comfy-menu-search-input:focus {
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+}
+
+.comfy-menu-search-icon {
+    position: absolute;
+    left: 12px;
+    top: 13px;
+    font-size: 11px;
+    color: var(--muted, #94a3b8);
+    pointer-events: none;
+}
+
+/* 一级分类行 (Category Folder Item) */
+.comfy-cat-item {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 5px;
-    padding: 6px 10px 4px;
-    font-size: 10px;
-    font-weight: 700;
-    color: #94a3b8;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    justify-content: space-between;
+    padding: 7px 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text, #f8fafc);
+    cursor: pointer;
     user-select: none;
-    border-top: 1px solid rgba(226, 232, 240, 0.6);
-    margin-top: 4px;
+    transition: all 0.12s ease;
 }
 
-.menu-category-header:first-child {
-    border-top: none;
-    margin-top: 0;
-    padding-top: 2px;
+.comfy-cat-item:hover,
+.comfy-cat-item.active {
+    background: var(--soft-2, rgba(255, 255, 255, 0.09));
+    color: #38bdf8;
 }
 
-.theme-dark .menu-category-header,
-.studio-theme-dark .menu-category-header {
-    color: #64748b;
-    border-top-color: rgba(255, 255, 255, 0.08);
+.comfy-cat-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.comfy-cat-arrow {
+    font-size: 10px;
+    color: var(--muted, #94a3b8);
+    transition: transform 0.15s ease;
+}
+
+.comfy-cat-item:hover .comfy-cat-arrow,
+.comfy-cat-item.active .comfy-cat-arrow {
+    color: #38bdf8;
+    transform: translateX(2px);
+}
+
+/* 二级子菜单浮层面板 (Cascading Submenu Panel) */
+.comfy-submenu-panel {
+    display: none;
+    position: absolute;
+    top: -4px;
+    left: 100%;
+    margin-left: 6px;
+    width: 200px;
+    background: var(--bg-card, #1e293b);
+    border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+    border-radius: 10px;
+    padding: 6px;
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.3);
+    backdrop-filter: blur(16px);
+    z-index: 10000;
+    flex-direction: column;
+    gap: 2px;
+}
+
+/* 当屏幕右侧空间不足时向左侧展开 */
+.comfy-submenu-panel.flip-left {
+    left: auto;
+    right: 100%;
+    margin-left: 0;
+    margin-right: 6px;
+}
+
+.comfy-cat-item:hover > .comfy-submenu-panel,
+.comfy-cat-item.active > .comfy-submenu-panel {
+    display: flex;
+    animation: comfySubmenuIn 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes comfySubmenuIn {
+    from {
+        opacity: 0;
+        transform: scale(0.96) translateX(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1) translateX(0);
+    }
+}
+
+/* 子菜单中的按钮 */
+.comfy-submenu-panel button.menu-btn,
+.comfy-search-results button.menu-btn {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    width: 100% !important;
+    padding: 6px 9px !important;
+    font-size: 11.5px !important;
+    border-radius: 6px !important;
+    border: none !important;
+    background: transparent !important;
+    color: var(--text, #f8fafc) !important;
+    cursor: pointer !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    transition: all 0.12s ease !important;
+}
+
+.comfy-submenu-panel button.menu-btn:hover,
+.comfy-search-results button.menu-btn:hover {
+    background: var(--soft-2, rgba(255, 255, 255, 0.08)) !important;
+    color: #38bdf8 !important;
+}
+
+/* 搜索结果面板 */
+.comfy-search-results {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 280px;
+    overflow-y: auto;
+    padding-right: 2px;
+}
+
+.comfy-empty-hint {
+    padding: 12px 8px;
+    font-size: 11px;
+    color: var(--muted, #94a3b8);
+    text-align: center;
 }

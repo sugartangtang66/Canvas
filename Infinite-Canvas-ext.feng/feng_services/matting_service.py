@@ -102,30 +102,51 @@ def get_supported_matting_models() -> List[Dict[str, Any]]:
 
 
 def resolve_image_path(ref_url: str) -> Optional[str]:
-    """解析画布中的相对路径或本地路径为绝对文件路径。"""
+    """解析画布中的相对路径、本地文件或 URL 对应的本地绝对文件。"""
     if not ref_url:
         return None
     ref_url = str(ref_url).strip()
 
+    # 1. 绝对路径存在
     if os.path.isabs(ref_url) and os.path.exists(ref_url):
         return ref_url
 
-    if ref_url.startswith("/output/"):
-        rel = ref_url[len("/output/"):].lstrip("/\\")
+    # 2. 如果包含 URL 协议 (http://... 或 file://...)，提取 path
+    url_path = ref_url
+    if ref_url.startswith("http://") or ref_url.startswith("https://") or ref_url.startswith("file://"):
+        try:
+            parsed = urllib.parse.urlparse(ref_url)
+            url_path = parsed.path
+        except Exception:
+            url_path = ref_url
+
+    url_path = urllib.parse.unquote(url_path)
+
+    # 3. 标准相对前缀
+    if url_path.startswith("/output/"):
+        rel = url_path[len("/output/"):].lstrip("/\\")
         p = os.path.join(OUTPUT_DIR, rel)
         if os.path.exists(p):
             return p
 
-    if ref_url.startswith("/assets/"):
-        rel = ref_url[len("/assets/"):].lstrip("/\\")
+    if url_path.startswith("/assets/"):
+        rel = url_path[len("/assets/"):].lstrip("/\\")
         p = os.path.join(APP_DIR, "assets", rel)
         if os.path.exists(p):
             return p
 
-    fname = os.path.basename(urllib.parse.unquote(ref_url))
-    cand = os.path.join(OUTPUT_DIR, fname)
-    if os.path.exists(cand):
-        return cand
+    fname = os.path.basename(url_path)
+    if fname:
+        candidates = [
+            os.path.join(OUTPUT_DIR, fname),
+            os.path.join(APP_DIR, "assets", "output", fname),
+            os.path.join(APP_DIR, "assets", "input", fname),
+            os.path.join(APP_DIR, "assets", fname),
+            os.path.join(APP_DIR, fname),
+        ]
+        for cand in candidates:
+            if os.path.exists(cand):
+                return cand
 
     return None
 
@@ -211,20 +232,34 @@ def _remove_background_chroma(img: Image.Image, bg_hint: str = "auto", tolerance
 
 
 def _remove_background_adaptive(img: Image.Image) -> Image.Image:
-    """纯 PIL 自适应对比度前景分离。"""
-    rgb = img.convert("RGB")
+    """纯 PIL 自适应对比度前景分离（大图自动缩放加速）。"""
+    orig_w, orig_h = img.size
+    max_dim = max(orig_w, orig_h)
+    
+    # 对超大图先缩放至 1536 计算 Mask，再上采样回原图尺寸，极大提速
+    scale = 1.0
+    if max_dim > 1536:
+        scale = 1536.0 / max_dim
+        proc_img = img.resize((int(orig_w * scale), int(orig_h * scale)), resample=Image.Resampling.BILINEAR)
+    else:
+        proc_img = img
+
+    rgb = proc_img.convert("RGB")
     gray = rgb.convert("L")
     edges = gray.filter(ImageFilter.FIND_EDGES)
-    edges = edges.filter(ImageFilter.GaussianBlur(radius=2))
+    edges = edges.filter(ImageFilter.GaussianBlur(radius=1.5))
 
-    w, h = img.size
+    pw, ph = proc_img.size
     bg_color = rgb.getpixel((0, 0))
-    bg_img = Image.new("RGB", (w, h), bg_color)
+    bg_img = Image.new("RGB", (pw, ph), bg_color)
     diff = ImageChops.difference(rgb, bg_img).convert("L")
     diff = ImageOps.autocontrast(diff, cutoff=2)
 
     mask = ImageChops.screen(diff, edges)
-    mask = mask.filter(ImageFilter.GaussianBlur(radius=1.5))
+    mask = mask.filter(ImageFilter.GaussianBlur(radius=1.2))
+
+    if scale < 1.0:
+        mask = mask.resize((orig_w, orig_h), resample=Image.Resampling.LANCZOS)
 
     out = img.convert("RGBA")
     out.putalpha(mask)

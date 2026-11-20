@@ -6,7 +6,8 @@
  * 2. 规范与算法描述默认折叠隐藏，点击标签/箭头按需展开；
  * 3. 完整支持多图同时输入，横向展示所有连入图片的缩略图与选择；
  * 4. 全场景格式与像素诊断反馈：格式支持状态、像素匹配度、超大/过小预警全反馈；
- * 5. 支持单图与多图一键批量超分放大处理及结果展示。
+ * 5. 放大完成后自动在右侧创建/填充标准 OUTPUT 输出节点（类似 API 节点的完整输出呈现）；
+ * 6. 支持单图与多图一键批量超分放大处理及结果展示。
  */
 (function () {
   'use strict';
@@ -121,14 +122,14 @@
       if (srcNode.type === 'image' && srcNode.url) {
         if (!seen[srcNode.url]) {
           seen[srcNode.url] = true;
-          items.push({ url: srcNode.url, title: srcNode.title || 'Image', nodeId: srcNode.id });
+          items.push({ url: srcNode.url, title: srcNode.title || srcNode.name || 'Image', nodeId: srcNode.id });
         }
       }
       if (srcNode.url || (srcNode.output && srcNode.output.url)) {
         var u = srcNode.url || srcNode.output.url;
         if (u && !seen[u]) {
           seen[u] = true;
-          items.push({ url: u, title: srcNode.title || srcNode.type, nodeId: srcNode.id });
+          items.push({ url: u, title: srcNode.title || srcNode.name || srcNode.type, nodeId: srcNode.id });
         }
       }
       if (srcNode.type === 'router' && srcNode.snapshot && Array.isArray(srcNode.snapshot.refs)) {
@@ -144,12 +145,12 @@
           srcNode.resultUrls.forEach(function (u2) {
             if (u2 && !seen[u2]) {
               seen[u2] = true;
-              items.push({ url: u2, title: srcNode.title || srcNode.type, nodeId: srcNode.id });
+              items.push({ url: u2, title: srcNode.title || srcNode.name || srcNode.type, nodeId: srcNode.id });
             }
           });
         } else if (srcNode.resultUrl && !seen[srcNode.resultUrl]) {
           seen[srcNode.resultUrl] = true;
-          items.push({ url: srcNode.resultUrl, title: srcNode.title || srcNode.type, nodeId: srcNode.id });
+          items.push({ url: srcNode.resultUrl, title: srcNode.title || srcNode.name || srcNode.type, nodeId: srcNode.id });
         }
       }
     }
@@ -226,6 +227,72 @@
     }
   }
 
+  /* 自动创建或填充右侧 OUTPUT 输出节点（类似 API 节点完成后的标准工作流） */
+  function autoDeliverToOutputNode(node, outputUrls, compareRef) {
+    if (!node || !outputUrls || outputUrls.length === 0) return;
+    var list = readNodes();
+    var conns = readConnections();
+    if (!list || !conns) return;
+
+    var out = null;
+
+    try {
+      if (typeof window.outputForNode === 'function') {
+        out = window.outputForNode(node, 420);
+      }
+    } catch (e) {}
+
+    if (!out) {
+      out = conns
+        .filter(function (c) { return c && c.from === node.id; })
+        .map(function (c) { return list.find(function (n) { return n && n.id === c.to; }); })
+        .find(function (n) { return n && n.type === 'output'; });
+
+      if (!out) {
+        out = {
+          id: uidSafe('out'),
+          type: 'output',
+          x: (node.x || 300) + 420,
+          y: node.y || 200,
+          images: []
+        };
+        list.push(out);
+        conns.push({
+          id: uidSafe('c'),
+          from: node.id,
+          to: out.id
+        });
+      }
+    }
+
+    if (out) {
+      try {
+        if (typeof window.appendOutputImages === 'function') {
+          var metas = outputUrls.map(function () {
+            return {
+              run: {
+                prompt: L('图片超分辨率放大', 'Upscale'),
+                refs: compareRef ? [{ url: compareRef.url, name: compareRef.title || 'Source' }] : []
+              }
+            };
+          });
+          window.appendOutputImages(out, outputUrls, compareRef, metas);
+        } else {
+          out.images = out.images || [];
+          outputUrls.forEach(function (u) {
+            out.images.push({
+              url: u,
+              viewed: false,
+              run: { prompt: L('图片超分辨率放大', 'Upscale') }
+            });
+          });
+        }
+      } catch (err) {
+        console.error('[Upscale] append to output error:', err);
+      }
+    }
+  }
+
   /* 渲染 Upscale 节点 UI */
   function renderUpscaleBody(node, container) {
     node.upscaleModel = node.upscaleModel || 'realesrgan_x4plus';
@@ -244,7 +311,7 @@
     var html = '';
     html += '<div class="upscale-node-container" style="display:flex; flex-direction:column; gap:8px; font-size:12px; color:var(--text, #f8fafc); min-width:320px; font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;">';
 
-    /* 1. 规范折叠条（需求：描述默认隐藏，点击再显示；协调主题配色） */
+    /* 1. 规范折叠条 */
     html += '<div data-upscale-toggle="desc" style="background:var(--soft, #1e293b); border:1px solid var(--line, #334155); border-radius:8px; padding:6px 10px; cursor:pointer; user-select:none; transition:all 0.15s ease;">';
     html += '  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">';
     html += '    <div style="display:flex; align-items:center; gap:6px; min-width:0; overflow:hidden;">';
@@ -266,7 +333,7 @@
     }
     html += '</div>';
 
-    /* 2. 上游图片多输入管理与像素诊断（需求：传入多个时全部显示；格式与像素匹配/不匹配反馈） */
+    /* 2. 上游图片多输入管理与像素诊断 */
     html += '<div class="upscale-input-section" style="background:var(--soft, #1e293b); border:1px solid var(--line, #334155); border-radius:8px; padding:8px;">';
 
     if (upstreams.length > 0) {
@@ -339,7 +406,7 @@
 
     html += '</div>';
 
-    /* 4. 一键处理按钮（原生 .gen-btn 风格） */
+    /* 4. 一键处理按钮 */
     var hasInputs = (upstreams.length > 0);
     var runBtnLabel = (upstreams.length > 1)
       ? ('🔍 ' + L('一键批量放大 (' + upstreams.length + '张) · ' + node.upscaleScale + 'x', 'Run Batch Upscale (' + upstreams.length + ')'))
@@ -355,7 +422,7 @@
       var displayUrl = node.resultUrl || node.resultUrls[0];
       html += '<div class="upscale-result-card" style="margin-top:2px; background:var(--soft, #1e293b); border:1px solid var(--line, #334155); border-radius:8px; padding:8px;">';
       html += '  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">';
-      html += '    <span style="font-weight:700; font-size:11px; color:var(--text, #f8fafc);">✨ ' + escapeHtmlSafe(L('超分辨率完成', 'Upscale Done')) + (node.resultUrls && node.resultUrls.length > 1 ? ' (' + node.resultUrls.length + '张)' : '') + '</span>';
+      html += '    <span style="font-weight:700; font-size:11px; color:var(--text, #f8fafc);">✨ ' + escapeHtmlSafe(L('超分完成 · 已输出至右侧节点', 'Done · Delivered to Output')) + (node.resultUrls && node.resultUrls.length > 1 ? ' (' + node.resultUrls.length + '张)' : '') + '</span>';
       html += '    <span style="color:var(--muted, #94a3b8); font-size:10px;">' + (node.lastElapsed ? node.lastElapsed + 'ms' : '') + '</span>';
       html += '  </div>';
 
@@ -386,22 +453,23 @@
     var controls = container.querySelectorAll('select, input, button, a, [data-upscale-toggle], [data-upscale-select-idx], [data-upscale-scale]');
     controls.forEach(function (ctrl) {
       ctrl.addEventListener('mousedown', function (e) { e.stopPropagation(); }, true);
+      ctrl.addEventListener('pointerdown', function (e) { e.stopPropagation(); }, true);
     });
 
-    // 描述折叠展开切换
     var toggleBtn = container.querySelector('[data-upscale-toggle="desc"]');
     if (toggleBtn) {
-      toggleBtn.addEventListener('click', function () {
+      toggleBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
         node.descExpanded = !node.descExpanded;
         scheduleSaveSafe();
         renderSafe();
       });
     }
 
-    // 切换选中的输入图片缩略图
     var thumbItems = container.querySelectorAll('[data-upscale-select-idx]');
     thumbItems.forEach(function (thumb) {
-      thumb.addEventListener('click', function () {
+      thumb.addEventListener('click', function (e) {
+        e.stopPropagation();
         var idx = parseInt(this.getAttribute('data-upscale-select-idx'), 10) || 0;
         node.selectedInputIdx = idx;
         scheduleSaveSafe();
@@ -409,7 +477,6 @@
       });
     });
 
-    // 模型选择
     var modelSel = container.querySelector('[data-upscale-control="model"]');
     if (modelSel) {
       modelSel.addEventListener('change', function () {
@@ -419,17 +486,16 @@
       });
     }
 
-    // 倍率切换按钮
     var scaleBtns = container.querySelectorAll('[data-upscale-scale]');
     scaleBtns.forEach(function (btn) {
-      btn.addEventListener('click', function () {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
         node.upscaleScale = parseInt(this.getAttribute('data-upscale-scale'), 10) || 2;
         scheduleSaveSafe();
         renderSafe();
       });
     });
 
-    // 人脸修复
     var faceInp = container.querySelector('[data-upscale-control="face"]');
     if (faceInp) {
       faceInp.addEventListener('change', function () {
@@ -439,10 +505,10 @@
       });
     }
 
-    // 复制 URL
     var copyBtn = container.querySelector('[data-upscale-action="copy-url"]');
     if (copyBtn) {
-      copyBtn.addEventListener('click', function () {
+      copyBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
         var u = node.resultUrl || (node.resultUrls && node.resultUrls[0]) || '';
         if (u) {
           navigator.clipboard.writeText(u).then(function () {
@@ -453,7 +519,6 @@
       });
     }
 
-    // 实时探测当前选中图片的格式与分辨率并显示诊断结果
     if (currentImg && currentImg.url) {
       var fmtInfo = evaluateFormat(currentImg.url);
       var diagEl = container.querySelector('.upscale-pixel-diag');
@@ -490,10 +555,11 @@
       }
     }
 
-    // 执行超分放大（支持单图与多图批量）
+    // 执行超分放大
     var runBtn = container.querySelector('[data-upscale-action="run"]');
     if (runBtn) {
-      runBtn.addEventListener('click', function () {
+      runBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
         if (!upstreams || upstreams.length === 0) return;
         runBtn.disabled = true;
         runBtn.innerHTML = '<span>⏳ ' + escapeHtmlSafe(L('正在本地超分辨率放大中...', 'Processing Upscale...')) + '</span>';
@@ -518,12 +584,14 @@
         .then(function (res) { return res.json(); })
         .then(function (data) {
           if (data && data.success) {
+            var allUrls = [];
             if (data.results && Array.isArray(data.results)) {
               node.resultUrls = data.results.map(function (r) { return r.url; }).filter(Boolean);
               node.resultUrl = node.resultUrls[0] || '';
               node.url = node.resultUrl;
               node.lastElapsed = data.elapsed_ms;
               node.resCompare = L('批量完成 ' + data.total + ' 张图片 (' + (data.results[0].scale || node.upscaleScale) + 'x)', 'Batch finished ' + data.total + ' images');
+              allUrls = node.resultUrls;
             } else if (data.url) {
               node.resultUrl = data.url;
               node.resultUrls = [data.url];
@@ -532,7 +600,12 @@
               node.resCompare = (data.orig_width && data.target_width)
                 ? (data.orig_width + '×' + data.orig_height + ' ➔ ' + data.target_width + '×' + data.target_height + ' (' + data.scale + 'x)')
                 : '';
+              allUrls = [data.url];
             }
+
+            // 核心：自动在右侧创建/填充标准 OUTPUT 节点！
+            autoDeliverToOutputNode(node, allUrls, currentImg);
+
             scheduleSaveSafe();
             renderSafe();
           } else {
@@ -569,7 +642,6 @@
     return newNode;
   }
 
-  /* 扩展节点端口与连线机制 */
   function ensurePorts(el, node) {
     try {
       if (!el.querySelector('.port.in')) {
@@ -607,7 +679,6 @@
     };
   }
 
-  /* 扩展生成器连线下游数据源收集 */
   var origGeneratorSources = window.generatorSources;
   if (typeof origGeneratorSources === 'function') {
     window.generatorSources = function (gen) {
@@ -635,7 +706,6 @@
     };
   }
 
-  /* 扩展连线合法性判断 */
   var origCanConnect = window.canConnect;
   if (typeof origCanConnect === 'function') {
     window.canConnect = function (fromId, toId) {
@@ -655,7 +725,6 @@
     };
   }
 
-  /* 扩展右键菜单与创建项 */
   var origMenuAdd = window.menuAdd;
   if (typeof origMenuAdd === 'function') {
     window.menuAdd = function (type) {

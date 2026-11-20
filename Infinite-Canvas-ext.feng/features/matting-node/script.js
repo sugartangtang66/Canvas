@@ -527,6 +527,14 @@
     };
   }
 
+  function refreshIconsSoon() {
+    try {
+      if (typeof lucide !== 'undefined' && lucide.createIcons) {
+        setTimeout(function () { try { lucide.createIcons(); } catch (e) {} }, 0);
+      }
+    } catch (e) {}
+  }
+
   function ensureMattingMenuButton() {
     try {
       var menu = document.getElementById('createMenu');
@@ -534,14 +542,32 @@
       var btn = document.createElement('button');
       btn.className = 'menu-btn';
       btn.setAttribute('data-feng-matting-menu', '1');
-      btn.innerHTML = '<span style="font-size:14px;margin-right:6px;">✂️</span><span>' + escapeHtmlSafe(L('智能抠图节点', 'Matting Node')) + '</span>';
-      btn.onclick = function () {
-        if (typeof menuAdd === 'function') menuAdd(NODE_TYPE);
-      };
+      btn.innerHTML = '<i data-lucide="scissors" class="w-4 h-4"></i><span>' + escapeHtmlSafe(L('智能抠图', 'Matting Node')) + '</span>';
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        try { if (typeof window.menuAdd === 'function') window.menuAdd(NODE_TYPE); } catch (err) {}
+      });
       menu.appendChild(btn);
+      refreshIconsSoon();
     } catch (e) {}
   }
 
+  ensureMattingMenuButton();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', ensureMattingMenuButton, { once: true });
+  } else {
+    setTimeout(ensureMattingMenuButton, 0);
+  }
+  window.addEventListener('load', ensureMattingMenuButton);
   setInterval(ensureMattingMenuButton, 1000);
+
+  // 包装 openCreateMenu，确保右键时立刻注入
+  var origOpenCreateMenu = window.openCreateMenu;
+  if (typeof origOpenCreateMenu === 'function') {
+    window.openCreateMenu = function () {
+      ensureMattingMenuButton();
+      return origOpenCreateMenu.apply(this, arguments);
+    };
+  }
 
 })();

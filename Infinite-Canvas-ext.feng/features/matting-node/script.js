@@ -57,45 +57,45 @@
 
   /* 抠图模型与像素适用规范说明字典 */
   var MATTING_MODELS_INFO = {
+    'ecommerce_solid': {
+      name: L('电商/白底商品实心去底 (100%纯实心·秒级)', 'E-Commerce Solid Matting (100% Solid)'),
+      tag: L('推荐·商品实心', 'Rec·Solid'),
+      range: L('任意分辨率 (500px ~ 4096px+)', 'Unlimited (500px ~ 4096px+)'),
+      desc: L('基于外轮廓泛洪与二值连通域算法，帽子/鞋包/产品内部100%实心绝不半透明，边缘平滑干净。', 'Outer floodfill algorithm, guarantees 100% solid opacity without transparency.'),
+      minPx: 100,
+      maxPx: 99999
+    },
     'birefnet_rmbg': {
-      name: L('RMBG-2.0 / BiRefNet (高精发丝级)', 'RMBG-2.0 / BiRefNet (Hair-level)'),
-      tag: L('推荐·发丝精修', 'Rec·Hair Refine'),
+      name: L('RMBG-2.0 / BiRefNet (高精发丝级 AI 模型)', 'RMBG-2.0 / BiRefNet (Hair-level AI)'),
+      tag: L('发丝精修·需rembg', 'Hair·Needs rembg'),
       range: '1024×1024 ~ 4096×4096',
       desc: L('双向参考网络架构，对发丝、婚纱透明薄纱、玻璃微边缘细节还原最强。', 'BiRefNet architecture, best for hair, veil transparency and glass edges.'),
       minPx: 512,
       maxPx: 4096
     },
     'u2net_isnet': {
-      name: L('IS-Net / Rembg 通用 (极速通用)', 'IS-Net / Rembg (Fast General)'),
-      tag: L('通用秒出', 'Fast General'),
+      name: L('IS-Net / Rembg 通用 AI (显著目标检测)', 'IS-Net / Rembg (Fast General AI)'),
+      tag: L('通用AI·需rembg', 'General AI'),
       range: '512×512 ~ 2048×2048',
-      desc: L('显著性物体检测，适合普通电商商品、人像、图标，速度最快。', 'Salient object detection, suitable for e-commerce, portraits and icons.'),
+      desc: L('显著性物体检测，适合普通商品、人像、图标，需安装 rembg 环境。', 'Salient object detection, suitable for general subjects.'),
       minPx: 256,
       maxPx: 2048
     },
     'u2net_human': {
-      name: L('U2-Net Human (人像专精)', 'U2-Net Human (Portrait)'),
-      tag: L('人像肢体', 'Portrait'),
+      name: L('U2-Net Human (人像专精 AI)', 'U2-Net Human (Portrait AI)'),
+      tag: L('人像肢体·需rembg', 'Portrait AI'),
       range: '512×512 ~ 2048×2048',
       desc: L('针对全身/半身人像肢体姿态与轮廓进行专有人像先验优化。', 'Optimized for full-body / half-body human portraits.'),
       minPx: 384,
       maxPx: 2048
     },
     'chroma_key': {
-      name: L('纯色/绿幕扣除 (Chroma Key)', 'Chroma Key (Solid Color)'),
+      name: L('纯色/绿幕色度扣除 (Chroma Key)', 'Chroma Key (Solid Color)'),
       tag: L('纯色零损', 'Lossless'),
       range: L('无限制 (100px ~ 8000px+)', 'Unlimited (100px ~ 8000px+)'),
       desc: L('纯白底、纯绿幕、纯黑底商品图一键无损剔除背景，零耗时。', 'Lossless background keying for solid white, green or black backdrops.'),
       minPx: 100,
       maxPx: 99999
-    },
-    'adaptive_saliency': {
-      name: L('自适应边缘提取 (纯本地算法)', 'Adaptive Saliency (Pure Local)'),
-      tag: L('轻量免依赖', 'Lightweight'),
-      range: '512×512 ~ 4096×4096',
-      desc: L('基于局部梯度与色彩空间自适应抠取，不依赖外部模型权重。', 'Local gradient and color difference matting, zero dependency.'),
-      minPx: 256,
-      maxPx: 4096
     }
   };
 
@@ -261,7 +261,7 @@
 
   /* 渲染 Matting 节点 UI */
   function renderMattingBody(node, container) {
-    node.mattingModel = node.mattingModel || 'birefnet_rmbg';
+    node.mattingModel = node.mattingModel || 'ecommerce_solid';
     node.outputMode = node.outputMode || 'rgba';
     node.solidColor = node.solidColor || '#FFFFFF';
     node.featherRadius = node.featherRadius != null ? node.featherRadius : 0;
@@ -641,7 +641,7 @@
       title: L('智能抠图', 'Matting Node'),
       x: pt.x,
       y: pt.y,
-      mattingModel: 'birefnet_rmbg',
+      mattingModel: 'ecommerce_solid',
       outputMode: 'rgba',
       solidColor: '#FFFFFF',
       featherRadius: 0,

@@ -2,12 +2,13 @@
  * canvas-ext-upscale.js — 本地图片超分辨率放大节点 (feng feature)
  *
  * 优化重点：
- * 1. 类似 API 生成节点：处理完成实时在右侧创建并连线标准 OUTPUT 节点，支持逐张即时上屏；
- * 2. 实时分步流水线处理与极度清晰的动态进度条（进度百分比、第 N/M 张、文件名、动态流光）；
- * 3. 深度适配 Canvas 极简原生主题色彩（告别刺眼杂色，优雅灰阶/毛玻璃质感）；
- * 4. 规范与算法描述默认折叠隐藏，点击标签/箭头按需展开；
- * 5. 完整支持多图同时输入，横向展示所有连入图片的缩略图与选择；
- * 6. 全场景格式与像素诊断反馈：格式支持状态、像素匹配度、超大/过小预警全反馈。
+ * 1. 支持自定义并发数设置 (1 / 2 / 3 / 4 线程并行)；
+ * 2. 多通道实时动态独立进度条 (总进度条 + 多通道并发泳道进度卡片)；
+ * 3. 类似 API 生成节点：处理完成实时在右侧创建并连线标准 OUTPUT 节点，支持逐张即时上屏；
+ * 4. 深度适配 Canvas 极简原生主题色彩（优雅灰阶/毛玻璃质感）；
+ * 5. 规范与算法描述默认折叠隐藏，点击标签/箭头按需展开；
+ * 6. 完整支持多图同时输入，横向展示所有连入图片的缩略图与选择；
+ * 7. 全场景格式与像素诊断反馈：格式支持状态、像素匹配度、超大/过小预警全反馈。
  */
 (function () {
   'use strict';
@@ -227,7 +228,6 @@
     }
   }
 
-  /* 获取或创建右侧标准的 Output 节点 */
   function getOrCreateOutputNode(node) {
     var list = readNodes();
     var conns = readConnections();
@@ -260,7 +260,6 @@
     return out;
   }
 
-  /* 逐张将生成的放大产物追加到 Output 节点并上屏 */
   function appendSingleImageToOutput(outputNode, imgUrl, name, runPrompt) {
     if (!outputNode || !imgUrl) return;
     outputNode.images = outputNode.images || [];
@@ -284,9 +283,11 @@
     node.upscaleModel = node.upscaleModel || 'realesrgan_x4plus';
     node.upscaleScale = node.upscaleScale != null ? node.upscaleScale : 2;
     node.faceEnhance = !!node.faceEnhance;
+    node.concurrency = node.concurrency || 2;
     node.selectedInputIdx = node.selectedInputIdx || 0;
     node.descExpanded = !!node.descExpanded;
     node.running = !!node.running;
+    node.laneStatus = node.laneStatus || [];
 
     var upstreams = findUpstreamImages(node.id);
     if (node.selectedInputIdx >= upstreams.length) {
@@ -374,7 +375,7 @@
     // (2) 放大倍率
     html += '  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">';
     html += '    <span style="color:var(--muted, #94a3b8); font-size:11px;">' + escapeHtmlSafe(L('目标放大倍率：', 'Scale Factor: ')) + '</span>';
-    html += '    <div style="display:flex; gap:4px;">';
+    html += '    <div style="display:gap; gap:4px;">';
     [2, 4, 8].forEach(function (s) {
       var active = (node.upscaleScale === s);
       html += '      <button data-upscale-scale="' + s + '" style="padding:3px 10px; font-size:11px; font-weight:700; border-radius:6px; border:1px solid ' + (active ? 'var(--text, #fff)' : 'var(--line, #334155)') + '; background:' + (active ? 'var(--strong, #111827)' : 'var(--card-solid, #0f172a)') + '; color:' + (active ? 'var(--strong-text, #fff)' : 'var(--muted, #94a3b8)') + '; cursor:pointer; transition:all 0.15s ease;">' + s + 'x</button>';
@@ -382,7 +383,18 @@
     html += '    </div>';
     html += '  </div>';
 
-    // (3) 人脸五官重塑修复开关
+    // (3) 并发数设置
+    html += '  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">';
+    html += '    <span style="color:var(--muted, #94a3b8); font-size:11px;">' + escapeHtmlSafe(L('处理并发数：', 'Concurrency: ')) + '</span>';
+    html += '    <div style="display:flex; gap:4px;">';
+    [1, 2, 3, 4].forEach(function (c) {
+      var isAct = (node.concurrency === c);
+      html += '      <button data-upscale-concurrency="' + c + '" style="padding:2px 8px; font-size:11px; font-weight:700; border-radius:6px; border:1px solid ' + (isAct ? 'var(--text, #fff)' : 'var(--line, #334155)') + '; background:' + (isAct ? 'var(--strong, #111827)' : 'var(--card-solid, #0f172a)') + '; color:' + (isAct ? 'var(--strong-text, #fff)' : 'var(--muted, #94a3b8)') + '; cursor:pointer; transition:all 0.15s ease;">' + c + '</button>';
+    });
+    html += '    </div>';
+    html += '  </div>';
+
+    // (4) 人脸五官重塑修复开关
     html += '  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">';
     html += '    <span style="color:var(--muted, #94a3b8); font-size:11px;">' + escapeHtmlSafe(L('人脸五官精修 (CodeFormer)：', 'Face Restoration: ')) + '</span>';
     html += '    <label style="display:flex; align-items:center; gap:4px; cursor:pointer;">';
@@ -393,23 +405,44 @@
 
     html += '</div>';
 
-    /* 4. 实时动态进度条面板 */
-    html += '<div class="upscale-progress-panel" style="display:' + (node.running ? 'flex' : 'none') + '; flex-direction:column; gap:4px; background:var(--soft, #1e293b); border:1px solid var(--line, #334155); border-radius:8px; padding:8px 10px;">';
-    html += '  <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px;">';
-    html += '    <span class="upscale-progress-status" style="font-weight:600; color:var(--text, #f8fafc);">' + escapeHtmlSafe(node.progressStatus || L('正在准备处理...', 'Preparing...')) + '</span>';
-    html += '    <span class="upscale-progress-percent" style="font-weight:700; color:#38bdf8; font-family:monospace;">' + (node.progressPercent || 0) + '%</span>';
+    /* 4. 多通道实时动态独立进度条面板 */
+    html += '<div class="upscale-multi-progress" style="display:' + (node.running ? 'flex' : 'none') + '; flex-direction:column; gap:6px; background:var(--soft, #1e293b); border:1px solid var(--line, #334155); border-radius:8px; padding:8px 10px;">';
+
+    html += '  <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; color:var(--text, #f8fafc); border-bottom:1px solid var(--line, #334155); padding-bottom:4px;">';
+    html += '    <span class="upscale-total-status">⚡ ' + escapeHtmlSafe(node.totalStatus || L('正在并行放大中...', 'Processing in Parallel...')) + '</span>';
+    html += '    <span class="upscale-total-percent" style="color:#38bdf8; font-family:monospace;">' + (node.totalPercent || 0) + '%</span>';
     html += '  </div>';
-    html += '  <div style="width:100%; height:6px; background:var(--card-solid, #0f172a); border-radius:3px; overflow:hidden; border:1px solid var(--line, #334155);">';
-    html += '    <div class="upscale-progress-bar" style="width:' + (node.progressPercent || 0) + '%; height:100%; background:linear-gradient(90deg, #38bdf8, #818cf8); border-radius:3px; transition:width 0.25s ease;"></div>';
+    html += '  <div style="width:100%; height:5px; background:var(--card-solid, #0f172a); border-radius:3px; overflow:hidden;">';
+    html += '    <div class="upscale-total-bar" style="width:' + (node.totalPercent || 0) + '%; height:100%; background:linear-gradient(90deg, #38bdf8, #818cf8); border-radius:3px; transition:width 0.25s ease;"></div>';
     html += '  </div>';
+
+    html += '  <div class="upscale-lanes-container" style="display:flex; flex-direction:column; gap:5px; margin-top:4px;">';
+    var laneCount = Math.max(1, parseInt(node.concurrency, 10) || 2);
+    for (var l = 0; l < laneCount; l++) {
+      var lane = (node.laneStatus && node.laneStatus[l]) ? node.laneStatus[l] : { status: L('通道就绪', 'Idle'), name: '', pct: 0, active: false };
+      html += '    <div class="upscale-lane-item" data-lane-idx="' + l + '" style="background:var(--card-solid, #0f172a); border:1px solid ' + (lane.active ? '#38bdf8' : 'var(--line, #334155)') + '; border-radius:6px; padding:5px 8px; font-size:10.5px;">';
+      html += '      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">';
+      html += '        <div style="display:flex; align-items:center; gap:5px; max-width:200px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;">';
+      html += '          <span style="font-weight:700; color:' + (lane.active ? '#38bdf8' : 'var(--muted, #94a3b8)') + ';">[通道 ' + (l + 1) + ']</span>';
+      html += '          <span class="upscale-lane-name" style="color:var(--text, #f8fafc); overflow:hidden; text-overflow:ellipsis;">' + escapeHtmlSafe(lane.name || lane.status) + '</span>';
+      html += '        </div>';
+      html += '        <span class="upscale-lane-pct" style="font-family:monospace; font-weight:700; color:' + (lane.active ? '#38bdf8' : 'var(--muted, #94a3b8)') + ';">' + (lane.pct || 0) + '%</span>';
+      html += '      </div>';
+      html += '      <div style="width:100%; height:4px; background:var(--soft, #1e293b); border-radius:2px; overflow:hidden;">';
+      html += '        <div class="upscale-lane-bar" style="width:' + (lane.pct || 0) + '%; height:100%; background:' + (lane.active ? 'linear-gradient(90deg, #22c55e, #38bdf8)' : 'var(--line, #334155)') + '; border-radius:2px; transition:width 0.2s ease;"></div>';
+      html += '      </div>';
+      html += '    </div>';
+    }
+    html += '  </div>';
+
     html += '</div>';
 
     /* 5. 一键处理按钮 */
     var hasInputs = (upstreams.length > 0);
     var runBtnLabel = node.running
-      ? ('⏳ ' + L('正在超分辨率放大中...', 'Processing...'))
+      ? ('⏳ ' + L('正在并行超分放大中 (' + (node.concurrency || 2) + '通道)...', 'Processing in Parallel...'))
       : (upstreams.length > 1
-          ? ('🔍 ' + L('一键批量放大 (' + upstreams.length + '张) · ' + node.upscaleScale + 'x', 'Run Batch Upscale (' + upstreams.length + ')'))
+          ? ('🔍 ' + L('一键批量放大 (' + upstreams.length + '张) · ' + node.upscaleScale + 'x (' + (node.concurrency || 2) + '并发)', 'Run Batch (' + upstreams.length + ') · ' + (node.concurrency || 2) + ' Workers'))
           : ('🔍 ' + L('一键超分辨率放大 (' + node.upscaleScale + 'x)', 'Run Super-Resolution (' + node.upscaleScale + 'x)')));
 
     html += '<button data-upscale-action="run" ' + (hasInputs && !node.running ? '' : 'disabled') + ' style="width:100%; padding:8px 12px; background:var(--strong, #111827); color:var(--strong-text, #fff); border:1px solid var(--line, #334155); border-radius:10px; font-weight:700; font-size:12px; cursor:' + (hasInputs && !node.running ? 'pointer' : 'not-allowed') + '; opacity:' + (hasInputs && !node.running ? '1' : '0.5') + '; display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 2px 6px rgba(0,0,0,0.12); transition:all 0.15s ease;">';
@@ -449,7 +482,7 @@
   }
 
   function bindUpscaleEvents(node, container, upstreams, currentImg) {
-    var controls = container.querySelectorAll('select, input, button, a, [data-upscale-toggle], [data-upscale-select-idx], [data-upscale-scale]');
+    var controls = container.querySelectorAll('select, input, button, a, [data-upscale-toggle], [data-upscale-select-idx], [data-upscale-scale], [data-upscale-concurrency]');
     controls.forEach(function (ctrl) {
       ctrl.addEventListener('mousedown', function (e) { e.stopPropagation(); }, true);
       ctrl.addEventListener('pointerdown', function (e) { e.stopPropagation(); }, true);
@@ -464,6 +497,16 @@
         renderSafe();
       });
     }
+
+    var concBtns = container.querySelectorAll('[data-upscale-concurrency]');
+    concBtns.forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        node.concurrency = parseInt(this.getAttribute('data-upscale-concurrency'), 10) || 2;
+        scheduleSaveSafe();
+        renderSafe();
+      });
+    });
 
     var thumbItems = container.querySelectorAll('[data-upscale-select-idx]');
     thumbItems.forEach(function (thumb) {
@@ -554,28 +597,104 @@
       }
     }
 
-    // 执行超分放大（分步流水线与实时进度流）
     var runBtn = container.querySelector('[data-upscale-action="run"]');
     if (runBtn) {
       runBtn.addEventListener('click', function (e) {
         e.stopPropagation();
         if (!upstreams || upstreams.length === 0 || node.running) return;
 
+        var conc = Math.max(1, parseInt(node.concurrency, 10) || 2);
         node.running = true;
-        node.progressPercent = 0;
-        node.progressStatus = L('准备处理...', 'Preparing...');
+        node.totalPercent = 0;
+        node.totalStatus = L('准备并发放大 (' + conc + '通道)...', 'Preparing ' + conc + ' Workers...');
+        node.laneStatus = [];
+        for (var i = 0; i < conc; i++) {
+          node.laneStatus.push({ status: L('等待任务', 'Waiting'), name: '', pct: 0, active: false });
+        }
         renderSafe();
 
         var total = upstreams.length;
+        var completedCount = 0;
         var results = [];
         var outNode = getOrCreateOutputNode(node);
         var t0 = Date.now();
+        var queue = upstreams.slice();
 
-        function processNext(idx) {
-          if (idx >= total) {
+        function updateLanesUI() {
+          var totalPct = Math.round((completedCount / total) * 100);
+          node.totalPercent = totalPct;
+          node.totalStatus = L('正在处理 (' + completedCount + '/' + total + ' 已完成)...', 'Processing (' + completedCount + '/' + total + ')...');
+          renderSafe();
+        }
+
+        function runWorker(laneIdx) {
+          if (queue.length === 0) {
+            node.laneStatus[laneIdx] = { status: L('空闲/就绪', 'Idle'), name: '', pct: 100, active: false };
+            checkAllDone();
+            return;
+          }
+
+          var item = queue.shift();
+          node.laneStatus[laneIdx] = {
+            status: L('放大中...', 'Processing...'),
+            name: item.title || 'Image',
+            pct: 20,
+            active: true
+          };
+          updateLanesUI();
+
+          var reqBody = {
+            image_url: item.url,
+            model_name: node.upscaleModel || 'realesrgan_x4plus',
+            scale: node.upscaleScale || 2,
+            face_enhance: !!node.faceEnhance
+          };
+
+          var progressTimer = setInterval(function () {
+            if (node.laneStatus[laneIdx] && node.laneStatus[laneIdx].active) {
+              if (node.laneStatus[laneIdx].pct < 85) {
+                node.laneStatus[laneIdx].pct += 15;
+                updateLanesUI();
+              }
+            }
+          }, 400);
+
+          fetch('/api/ext/upscale/process', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(reqBody)
+          })
+          .then(function (res) { return res.json(); })
+          .then(function (data) {
+            clearInterval(progressTimer);
+            if (data && data.success && data.url) {
+              results.push(data);
+              node.laneStatus[laneIdx] = { status: L('已完成 ✅', 'Done ✅'), name: item.title, pct: 100, active: false };
+              if (outNode) {
+                appendSingleImageToOutput(outNode, data.url, item.title, L('图片放大', 'Upscale'));
+              }
+            } else {
+              node.laneStatus[laneIdx] = { status: L('失败 ❌', 'Failed ❌'), name: item.title, pct: 100, active: false };
+            }
+            completedCount++;
+            updateLanesUI();
+            runWorker(laneIdx);
+          })
+          .catch(function (err) {
+            clearInterval(progressTimer);
+            node.laneStatus[laneIdx] = { status: L('网络异常 ❌', 'Error ❌'), name: item.title, pct: 100, active: false };
+            completedCount++;
+            updateLanesUI();
+            runWorker(laneIdx);
+          });
+        }
+
+        function checkAllDone() {
+          var allLanesIdle = node.laneStatus.every(function (l) { return !l.active; });
+          if (allLanesIdle && queue.length === 0) {
             node.running = false;
-            node.progressPercent = 100;
-            node.progressStatus = L('全部完成！', 'All Completed!');
+            node.totalPercent = 100;
+            node.totalStatus = L('全部完成！共 ' + results.length + ' 张', 'All Completed (' + results.length + ')');
             node.lastElapsed = Date.now() - t0;
             node.resultUrls = results.map(function (r) { return r.url; }).filter(Boolean);
             node.resultUrl = node.resultUrls[0] || '';
@@ -587,46 +706,13 @@
             }
             scheduleSaveSafe();
             renderSafe();
-            return;
           }
-
-          var item = upstreams[idx];
-          var pct = Math.round((idx / total) * 100);
-          node.progressPercent = pct;
-          node.progressStatus = L('正在放大 (' + (idx + 1) + '/' + total + '): ' + (item.title || 'Image'), 'Upscaling (' + (idx + 1) + '/' + total + ')...');
-          renderSafe();
-
-          var reqBody = {
-            image_url: item.url,
-            model_name: node.upscaleModel || 'realesrgan_x4plus',
-            scale: node.upscaleScale || 2,
-            face_enhance: !!node.faceEnhance
-          };
-
-          fetch('/api/ext/upscale/process', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(reqBody)
-          })
-          .then(function (res) { return res.json(); })
-          .then(function (data) {
-            if (data && data.success && data.url) {
-              results.push(data);
-              if (outNode) {
-                appendSingleImageToOutput(outNode, data.url, item.title, L('图片放大', 'Upscale'));
-              }
-            } else {
-              console.warn('[Upscale] process failed for', item.url, data);
-            }
-            processNext(idx + 1);
-          })
-          .catch(function (err) {
-            console.error('[Upscale] request error for', item.url, err);
-            processNext(idx + 1);
-          });
         }
 
-        processNext(0);
+        var actualWorkers = Math.min(conc, total);
+        for (var w = 0; w < actualWorkers; w++) {
+          runWorker(w);
+        }
       });
     }
   }
@@ -644,6 +730,7 @@
       upscaleModel: 'realesrgan_x4plus',
       upscaleScale: 2,
       faceEnhance: false,
+      concurrency: 2,
       descExpanded: false
     };
     list.push(newNode);

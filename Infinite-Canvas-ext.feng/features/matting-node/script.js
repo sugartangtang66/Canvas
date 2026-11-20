@@ -2,12 +2,12 @@
  * canvas-ext-matting.js — 本地智能抠图节点 (feng feature)
  *
  * 优化重点：
- * 1. 深度适配 Canvas 极简原生主题色彩（告别刺眼杂色，优雅灰阶/毛玻璃质感）；
- * 2. 规范与算法描述默认折叠隐藏，点击标签/箭头按需展开；
- * 3. 完整支持多图同时输入，横向展示所有连入图片的缩略图与选择；
- * 4. 全场景格式与像素诊断反馈：格式支持状态、像素匹配度、超大/过小预警全反馈；
- * 5. 扣完后自动在右侧创建/填充标准 OUTPUT 输出节点（类似 API 节点的完整输出呈现）；
- * 6. 支持单图与多图一键批量抠图处理及结果展示。
+ * 1. 类似 API 生成节点：处理完成实时在右侧创建并连线标准 OUTPUT 节点，支持逐张即时上屏；
+ * 2. 实时分步流水线处理与极度清晰的动态进度条（进度百分比、第 N/M 张、文件名、动态流光）；
+ * 3. 深度适配 Canvas 极简原生主题色彩（告别刺眼杂色，优雅灰阶/毛玻璃质感）；
+ * 4. 规范与算法描述默认折叠隐藏，点击标签/箭头按需展开；
+ * 5. 完整支持多图同时输入，横向展示所有连入图片的缩略图与选择；
+ * 6. 全场景格式与像素诊断反馈：格式支持状态、像素匹配度、超大/过小预警全反馈。
  */
 (function () {
   'use strict';
@@ -204,72 +204,58 @@
     }
   }
 
-  /* 自动创建或填充右侧 OUTPUT 输出节点（类似 API 节点完成后的标准工作流） */
-  function autoDeliverToOutputNode(node, outputUrls, compareRef) {
-    if (!node || !outputUrls || outputUrls.length === 0) return;
+  /* 获取或创建右侧标准的 Output 节点 */
+  function getOrCreateOutputNode(node) {
     var list = readNodes();
     var conns = readConnections();
-    if (!list || !conns) return;
+    if (!list || !conns || !node) return null;
 
-    var out = null;
+    // 查找已经连接的 output 节点
+    var out = conns
+      .filter(function (c) { return c && c.from === node.id; })
+      .map(function (c) { return list.find(function (n) { return n && n.id === c.to; }); })
+      .find(function (n) { return n && n.type === 'output'; });
 
-    // 1. 尝试调用官方 outputForNode
-    try {
-      if (typeof window.outputForNode === 'function') {
-        out = window.outputForNode(node, 420);
-      }
-    } catch (e) {}
-
-    // 2. 如果未获取到，手动查找或创建
     if (!out) {
-      out = conns
-        .filter(function (c) { return c && c.from === node.id; })
-        .map(function (c) { return list.find(function (n) { return n && n.id === c.to; }); })
-        .find(function (n) { return n && n.type === 'output'; });
-
-      if (!out) {
-        out = {
-          id: uidSafe('out'),
-          type: 'output',
-          x: (node.x || 300) + 420,
-          y: node.y || 200,
-          images: []
-        };
-        list.push(out);
-        conns.push({
-          id: uidSafe('c'),
-          from: node.id,
-          to: out.id
-        });
-      }
+      // 自动在右侧创建标准的 output 节点
+      out = {
+        id: uidSafe('out'),
+        type: 'output',
+        x: (node.x || 300) + 420,
+        y: node.y || 200,
+        images: []
+      };
+      list.push(out);
+      conns.push({
+        id: uidSafe('c'),
+        from: node.id,
+        to: out.id
+      });
     }
 
-    // 3. 将产物追加到 output 节点
-    if (out) {
-      try {
-        if (typeof window.appendOutputImages === 'function') {
-          var metas = outputUrls.map(function () {
-            return {
-              run: {
-                prompt: L('智能抠图', 'Matting'),
-                refs: compareRef ? [{ url: compareRef.url, name: compareRef.title || 'Source' }] : []
-              }
-            };
-          });
-          window.appendOutputImages(out, outputUrls, compareRef, metas);
-        } else {
-          out.images = out.images || [];
-          outputUrls.forEach(function (u) {
-            out.images.push({
-              url: u,
-              viewed: false,
-              run: { prompt: L('智能抠图', 'Matting') }
-            });
-          });
-        }
-      } catch (err) {
-        console.error('[Matting] append to output error:', err);
-      }
+    if (!Array.isArray(out.images)) {
+      out.images = [];
+    }
+    return out;
+  }
+
+  /* 逐张将生成的产物追加到 Output 节点并上屏 */
+  function appendSingleImageToOutput(outputNode, imgUrl, name, runPrompt) {
+    if (!outputNode || !imgUrl) return;
+    outputNode.images = outputNode.images || [];
+
+    // 去重
+    var exists = outputNode.images.some(function (it) {
+      var u = (it && typeof it === 'object') ? it.url : it;
+      return u === imgUrl;
+    });
+    if (!exists) {
+      outputNode.images.push({
+        url: imgUrl,
+        name: name || 'Matting Output',
+        viewed: false,
+        run: { prompt: runPrompt || L('智能抠图', 'Matting') }
+      });
     }
   }
 
@@ -281,6 +267,7 @@
     node.featherRadius = node.featherRadius != null ? node.featherRadius : 0;
     node.selectedInputIdx = node.selectedInputIdx || 0;
     node.descExpanded = !!node.descExpanded;
+    node.running = !!node.running;
 
     var upstreams = findUpstreamImages(node.id);
     if (node.selectedInputIdx >= upstreams.length) {
@@ -396,23 +383,36 @@
 
     html += '</div>';
 
-    /* 4. 一键处理按钮 */
-    var hasInputs = (upstreams.length > 0);
-    var runBtnLabel = (upstreams.length > 1)
-      ? ('✂️ ' + L('一键批量抠图 (' + upstreams.length + '张)', 'Run Batch Matting (' + upstreams.length + ')'))
-      : ('✂️ ' + L('一键提取前景 / 抠图', 'Run Matting'));
+    /* 4. 实时动态进度条面板（重点：用户反馈执行状态与进度展示） */
+    html += '<div class="matting-progress-panel" style="display:' + (node.running ? 'flex' : 'none') + '; flex-direction:column; gap:4px; background:var(--soft, #1e293b); border:1px solid var(--line, #334155); border-radius:8px; padding:8px 10px;">';
+    html += '  <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px;">';
+    html += '    <span class="matting-progress-status" style="font-weight:600; color:var(--text, #f8fafc);">' + escapeHtmlSafe(node.progressStatus || L('正在准备处理...', 'Preparing...')) + '</span>';
+    html += '    <span class="matting-progress-percent" style="font-weight:700; color:#38bdf8; font-family:monospace;">' + (node.progressPercent || 0) + '%</span>';
+    html += '  </div>';
+    html += '  <div style="width:100%; height:6px; background:var(--card-solid, #0f172a); border-radius:3px; overflow:hidden; border:1px solid var(--line, #334155);">';
+    html += '    <div class="matting-progress-bar" style="width:' + (node.progressPercent || 0) + '%; height:100%; background:linear-gradient(90deg, #38bdf8, #818cf8); border-radius:3px; transition:width 0.25s ease;"></div>';
+    html += '  </div>';
+    html += '</div>';
 
-    html += '<button data-matting-action="run" ' + (hasInputs ? '' : 'disabled') + ' style="width:100%; padding:8px 12px; background:var(--strong, #111827); color:var(--strong-text, #fff); border:1px solid var(--line, #334155); border-radius:10px; font-weight:700; font-size:12px; cursor:' + (hasInputs ? 'pointer' : 'not-allowed') + '; opacity:' + (hasInputs ? '1' : '0.45') + '; display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 2px 6px rgba(0,0,0,0.12); transition:all 0.15s ease;">';
+    /* 5. 一键处理按钮 */
+    var hasInputs = (upstreams.length > 0);
+    var runBtnLabel = node.running
+      ? ('⏳ ' + L('正在智能抠图中...', 'Processing...'))
+      : (upstreams.length > 1
+          ? ('✂️ ' + L('一键批量抠图 (' + upstreams.length + '张)', 'Run Batch Matting (' + upstreams.length + ')'))
+          : ('✂️ ' + L('一键提取前景 / 抠图', 'Run Matting')));
+
+    html += '<button data-matting-action="run" ' + (hasInputs && !node.running ? '' : 'disabled') + ' style="width:100%; padding:8px 12px; background:var(--strong, #111827); color:var(--strong-text, #fff); border:1px solid var(--line, #334155); border-radius:10px; font-weight:700; font-size:12px; cursor:' + (hasInputs && !node.running ? 'pointer' : 'not-allowed') + '; opacity:' + (hasInputs && !node.running ? '1' : '0.5') + '; display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 2px 6px rgba(0,0,0,0.12); transition:all 0.15s ease;">';
     html += '  <span>' + escapeHtmlSafe(runBtnLabel) + '</span>';
     html += '</button>';
 
-    /* 5. 结果卡片展示 */
+    /* 6. 结果卡片展示 */
     var hasResults = (node.resultUrl || (Array.isArray(node.resultUrls) && node.resultUrls.length > 0));
-    if (hasResults) {
+    if (hasResults && !node.running) {
       var displayUrl = node.resultUrl || node.resultUrls[0];
       html += '<div class="matting-result-card" style="margin-top:2px; background:var(--soft, #1e293b); border:1px solid var(--line, #334155); border-radius:8px; padding:8px;">';
       html += '  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">';
-      html += '    <span style="font-weight:700; font-size:11px; color:var(--text, #f8fafc);">✨ ' + escapeHtmlSafe(L('抠图完成 · 已输出至右侧节点', 'Done · Delivered to Output')) + (node.resultUrls && node.resultUrls.length > 1 ? ' (' + node.resultUrls.length + '张)' : '') + '</span>';
+      html += '    <span style="font-weight:700; font-size:11px; color:#22c55e;">✨ ' + escapeHtmlSafe(L('抠图完成 · 已输出至右侧节点', 'Done · Delivered to Output')) + (node.resultUrls && node.resultUrls.length > 1 ? ' (' + node.resultUrls.length + '张)' : '') + '</span>';
       html += '    <span style="color:var(--muted, #94a3b8); font-size:10px;">' + (node.lastElapsed ? node.lastElapsed + 'ms' : '') + '</span>';
       html += '  </div>';
 
@@ -431,7 +431,6 @@
 
     container.innerHTML = html;
 
-    // 绑定事件
     bindMattingEvents(node, container, upstreams, currentImg);
   }
 
@@ -557,65 +556,77 @@
       }
     }
 
-    // 执行抠图
+    // 执行抠图（分步流水线与实时进度流）
     var runBtn = container.querySelector('[data-matting-action="run"]');
     if (runBtn) {
       runBtn.addEventListener('click', function (e) {
         e.stopPropagation();
-        if (!upstreams || upstreams.length === 0) return;
-        runBtn.disabled = true;
-        runBtn.innerHTML = '<span>⏳ ' + escapeHtmlSafe(L('正在本地智能抠图中...', 'Processing Matting...')) + '</span>';
+        if (!upstreams || upstreams.length === 0 || node.running) return;
 
-        var reqBody = {
-          model_name: node.mattingModel || 'birefnet_rmbg',
-          output_mode: node.outputMode || 'rgba',
-          solid_color: node.solidColor || '#FFFFFF',
-          feather_radius: node.featherRadius || 0
-        };
+        node.running = true;
+        node.progressPercent = 0;
+        node.progressStatus = L('准备处理...', 'Preparing...');
+        renderSafe();
 
-        if (upstreams.length > 1) {
-          reqBody.image_urls = upstreams.map(function (u) { return u.url; });
-        } else {
-          reqBody.image_url = upstreams[0].url;
-        }
+        var total = upstreams.length;
+        var results = [];
+        var outNode = getOrCreateOutputNode(node);
+        var t0 = Date.now();
 
-        fetch('/api/ext/matting/process', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(reqBody)
-        })
-        .then(function (res) { return res.json(); })
-        .then(function (data) {
-          if (data && data.success) {
-            var allUrls = [];
-            if (data.results && Array.isArray(data.results)) {
-              node.resultUrls = data.results.map(function (r) { return r.url; }).filter(Boolean);
-              node.resultUrl = node.resultUrls[0] || '';
-              node.url = node.resultUrl;
-              node.lastElapsed = data.elapsed_ms;
-              allUrls = node.resultUrls;
-            } else if (data.url) {
-              node.resultUrl = data.url;
-              node.resultUrls = [data.url];
-              node.url = data.url;
-              node.lastElapsed = data.elapsed_ms;
-              allUrls = [data.url];
-            }
-
-            // 核心：自动在右侧创建/填充标准 OUTPUT 节点！
-            autoDeliverToOutputNode(node, allUrls, currentImg);
-
+        // 异步逐张处理流水线
+        function processNext(idx) {
+          if (idx >= total) {
+            node.running = false;
+            node.progressPercent = 100;
+            node.progressStatus = L('全部完成！', 'All Completed!');
+            node.lastElapsed = Date.now() - t0;
+            node.resultUrls = results.map(function (r) { return r.url; }).filter(Boolean);
+            node.resultUrl = node.resultUrls[0] || '';
+            node.url = node.resultUrl;
             scheduleSaveSafe();
             renderSafe();
-          } else {
-            alert(L('抠图失败：', 'Matting failed: ') + (data.error || '未知错误'));
-            renderSafe();
+            return;
           }
-        })
-        .catch(function (err) {
-          alert(L('请求抠图服务异常：', 'Matting service error: ') + err);
+
+          var item = upstreams[idx];
+          var pct = Math.round((idx / total) * 100);
+          node.progressPercent = pct;
+          node.progressStatus = L('正在抠图 (' + (idx + 1) + '/' + total + '): ' + (item.title || 'Image'), 'Processing (' + (idx + 1) + '/' + total + ')...');
           renderSafe();
-        });
+
+          var reqBody = {
+            image_url: item.url,
+            model_name: node.mattingModel || 'birefnet_rmbg',
+            output_mode: node.outputMode || 'rgba',
+            solid_color: node.solidColor || '#FFFFFF',
+            feather_radius: node.featherRadius || 0
+          };
+
+          fetch('/api/ext/matting/process', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(reqBody)
+          })
+          .then(function (res) { return res.json(); })
+          .then(function (data) {
+            if (data && data.success && data.url) {
+              results.push(data);
+              // 即时追加到右侧 Output 节点，每抠完一张右侧立马出来一张！
+              if (outNode) {
+                appendSingleImageToOutput(outNode, data.url, item.title, L('智能抠图', 'Matting'));
+              }
+            } else {
+              console.warn('[Matting] process failed for', item.url, data);
+            }
+            processNext(idx + 1);
+          })
+          .catch(function (err) {
+            console.error('[Matting] request error for', item.url, err);
+            processNext(idx + 1);
+          });
+        }
+
+        processNext(0);
       });
     }
   }

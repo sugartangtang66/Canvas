@@ -328,3 +328,33 @@ def process_matting(
         "used_model": used_model,
         "elapsed_ms": elapsed_ms,
     }
+
+
+def process_matting_batch(
+    image_sources: List[str],
+    model_name: str = "birefnet_rmbg",
+    output_mode: str = "rgba",
+    solid_color: str = "#FFFFFF",
+    feather_radius: int = 0,
+    erode_dilate: int = 0,
+) -> Dict[str, Any]:
+    """批量执行抠图任务。"""
+    results = []
+    total_t0 = time.time()
+    for src in image_sources:
+        res = process_matting(
+            image_source=src,
+            model_name=model_name,
+            output_mode=output_mode,
+            solid_color=solid_color,
+            feather_radius=feather_radius,
+            erode_dilate=erode_dilate,
+        )
+        results.append(res)
+    total_elapsed = int((time.time() - total_t0) * 1000)
+    return {
+        "success": any(r.get("success") for r in results),
+        "results": results,
+        "total": len(results),
+        "elapsed_ms": total_elapsed,
+    }

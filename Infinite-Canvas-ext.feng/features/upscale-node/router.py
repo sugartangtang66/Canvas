@@ -1,7 +1,7 @@
 """FastAPI APIRouter for the Upscale Node feature."""
 from __future__ import annotations
 
-from typing import Optional
+from typing import List, Optional
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -11,7 +11,8 @@ router = APIRouter(prefix="/api/ext/upscale", tags=["feng-upscale"])
 
 
 class UpscaleProcessRequest(BaseModel):
-    image_url: str = Field(..., description="输入的图片 URL、相对 /output 路径或 Data URL")
+    image_url: Optional[str] = Field(None, description="输入的单张图片 URL、相对 /output 路径或 Data URL")
+    image_urls: Optional[List[str]] = Field(None, description="批量输入的图片 URL 列表")
     model_name: str = Field("realesrgan_x4plus", description="放大模型名称")
     scale: int = Field(2, description="放大倍率 (2, 4, 8)")
     face_enhance: Optional[bool] = Field(False, description="是否启用人脸五官精修重构 (CodeFormer/GFPGAN)")
@@ -28,12 +29,20 @@ async def list_models():
 
 @router.post("/process")
 async def process_upscale_api(request: UpscaleProcessRequest):
-    """提交本地图片超分放大任务。"""
-    result = service.process_upscale(
-        image_source=request.image_url,
+    """提交本地图片超分放大任务（支持单图与多图批量）。"""
+    if request.image_urls and len(request.image_urls) > 0:
+        return service.process_upscale_batch(
+            image_sources=request.image_urls,
+            model_name=request.model_name,
+            scale=request.scale or 2,
+            face_enhance=request.face_enhance or False,
+            denoise_level=request.denoise_level or 1,
+        )
+
+    return service.process_upscale(
+        image_source=request.image_url or "",
         model_name=request.model_name,
         scale=request.scale or 2,
         face_enhance=request.face_enhance or False,
         denoise_level=request.denoise_level or 1,
     )
-    return result

@@ -259,3 +259,31 @@ def process_upscale(
         "face_enhanced": face_enhance,
         "elapsed_ms": elapsed_ms,
     }
+
+
+def process_upscale_batch(
+    image_sources: List[str],
+    model_name: str = "realesrgan_x4plus",
+    scale: int = 2,
+    face_enhance: bool = False,
+    denoise_level: int = 1,
+) -> Dict[str, Any]:
+    """批量执行图片超分放大。"""
+    results = []
+    total_t0 = time.time()
+    for src in image_sources:
+        res = process_upscale(
+            image_source=src,
+            model_name=model_name,
+            scale=scale,
+            face_enhance=face_enhance,
+            denoise_level=denoise_level,
+        )
+        results.append(res)
+    total_elapsed = int((time.time() - total_t0) * 1000)
+    return {
+        "success": any(r.get("success") for r in results),
+        "results": results,
+        "total": len(results),
+        "elapsed_ms": total_elapsed,
+    }

@@ -1,12 +1,12 @@
 /*!
  * canvas-ext-matting.js — 本地智能抠图节点 (feng feature)
  *
- * 功能：
- * 1. 注册 'matting' 节点类型，注入右键与拉线创建菜单；
- * 2. 在节点 UI 面板显著位置标注展示各类抠图方式及其【适用像素范围规范】；
- * 3. 实时检测连入图片的原始像素（宽高）并给出适配提示；
- * 4. 提供一键抠图处理、透明底/遮罩/纯色替换切换、边缘羽化调节；
- * 5. 处理结果自动保存并无缝对接下游生成器或输出节点。
+ * 优化重点：
+ * 1. 深度适配 Canvas 极简原生主题色彩（告别刺眼杂色，优雅灰阶/毛玻璃质感）；
+ * 2. 规范与算法描述默认折叠隐藏，点击标签/箭头按需展开；
+ * 3. 完整支持多图同时输入，横向展示所有连入图片的缩略图与选择；
+ * 4. 全场景格式与像素诊断反馈：格式支持状态、像素匹配度、超大/过小预警全反馈；
+ * 5. 支持单图与多图一键批量抠图处理及结果展示。
  */
 (function () {
   'use strict';
@@ -59,7 +59,7 @@
     'birefnet_rmbg': {
       name: L('RMBG-2.0 / BiRefNet (高精发丝级)', 'RMBG-2.0 / BiRefNet (Hair-level)'),
       tag: L('推荐·发丝精修', 'Rec·Hair Refine'),
-      range: '1024×1024 ~ 4096×4096 (1K~4K)',
+      range: '1024×1024 ~ 4096×4096',
       desc: L('双向参考网络架构，对发丝、婚纱透明薄纱、玻璃微边缘细节还原最强。', 'BiRefNet architecture, best for hair, veil transparency and glass edges.'),
       minPx: 512,
       maxPx: 4096
@@ -67,7 +67,7 @@
     'u2net_isnet': {
       name: L('IS-Net / Rembg 通用 (极速通用)', 'IS-Net / Rembg (Fast General)'),
       tag: L('通用秒出', 'Fast General'),
-      range: '512×512 ~ 2048×2048 (500px~2K)',
+      range: '512×512 ~ 2048×2048',
       desc: L('显著性物体检测，适合普通电商商品、人像、图标，速度最快。', 'Salient object detection, suitable for e-commerce, portraits and icons.'),
       minPx: 256,
       maxPx: 2048
@@ -98,11 +98,14 @@
     }
   };
 
-  /* 寻找上游图片源 */
-  function findUpstreamImage(nodeId) {
+  /* 寻找所有连入的上游图片（支持多输入） */
+  function findUpstreamImages(nodeId) {
     var conns = readConnections();
     var list = readNodes();
-    if (!conns || !list) return null;
+    if (!conns || !list) return [];
+
+    var items = [];
+    var seen = Object.create(null);
 
     var inConns = conns.filter(function (c) { return c && c.to === nodeId; });
     for (var i = 0; i < inConns.length; i++) {
@@ -112,49 +115,95 @@
 
       // 1. IMAGE 节点
       if (srcNode.type === 'image' && srcNode.url) {
-        return { url: srcNode.url, title: srcNode.title || 'Image', nodeId: srcNode.id };
+        if (!seen[srcNode.url]) {
+          seen[srcNode.url] = true;
+          items.push({ url: srcNode.url, title: srcNode.title || 'Image', nodeId: srcNode.id });
+        }
       }
-      // 2. output 节点或生成器节点
+      // 2. output / generator 节点
       if (srcNode.url || (srcNode.output && srcNode.output.url)) {
         var u = srcNode.url || srcNode.output.url;
-        return { url: u, title: srcNode.title || srcNode.type, nodeId: srcNode.id };
+        if (u && !seen[u]) {
+          seen[u] = true;
+          items.push({ url: u, title: srcNode.title || srcNode.type, nodeId: srcNode.id });
+        }
       }
-      // 3. Router 节点快照
+      // 3. Router 节点快照 (可能带有多图)
       if (srcNode.type === 'router' && srcNode.snapshot && Array.isArray(srcNode.snapshot.refs)) {
-        var firstImg = srcNode.snapshot.refs.find(function (r) { return r && r.url; });
-        if (firstImg) return { url: firstImg.url, title: firstImg.name || 'Router Ref', nodeId: srcNode.id };
+        srcNode.snapshot.refs.forEach(function (r) {
+          if (r && r.url && !seen[r.url]) {
+            seen[r.url] = true;
+            items.push({ url: r.url, title: r.name || 'Router Ref', nodeId: srcNode.id });
+          }
+        });
       }
-      // 4. 其他抠图或放大节点产物
-      if ((srcNode.type === 'matting' || srcNode.type === 'upscale') && srcNode.resultUrl) {
-        return { url: srcNode.resultUrl, title: srcNode.title || srcNode.type, nodeId: srcNode.id };
+      // 4. 其他抠图或放大节点产物 (可能带结果列表或单图)
+      if (srcNode.type === 'matting' || srcNode.type === 'upscale') {
+        if (Array.isArray(srcNode.resultUrls) && srcNode.resultUrls.length > 0) {
+          srcNode.resultUrls.forEach(function (u2) {
+            if (u2 && !seen[u2]) {
+              seen[u2] = true;
+              items.push({ url: u2, title: srcNode.title || srcNode.type, nodeId: srcNode.id });
+            }
+          });
+        } else if (srcNode.resultUrl && !seen[srcNode.resultUrl]) {
+          seen[srcNode.resultUrl] = true;
+          items.push({ url: srcNode.resultUrl, title: srcNode.title || srcNode.type, nodeId: srcNode.id });
+        }
       }
     }
-    return null;
+    return items;
   }
 
-  /* 检查图片尺寸并生成像素适配建议 */
-  function evaluatePixelRange(width, height, modelKey) {
-    if (!width || !height) return { text: L('未检测到图片尺寸', 'Image dimensions unknown'), status: 'info' };
+  /* 格式检查与合法性判断 */
+  function evaluateFormat(url) {
+    if (!url) return { valid: false, ext: '', text: L('未提供图片', 'No image') };
+    var clean = String(url).split('?')[0].toLowerCase();
+    if (clean.startsWith('data:image/')) {
+      var match = clean.match(/data:image\/([a-z0-9+]+);/);
+      return { valid: true, ext: (match && match[1]) ? match[1].toUpperCase() : 'IMG', text: 'Data URL' };
+    }
+    var m = clean.match(/\.(png|jpe?g|webp|bmp|tiff?|gif)$/);
+    if (m) {
+      return { valid: true, ext: m[1].toUpperCase(), text: m[1].toUpperCase() };
+    }
+    // 检查是否为视频/音频或非法格式
+    if (clean.match(/\.(mp4|mov|avi|webm|mkv|mp3|wav)$/)) {
+      return { valid: false, ext: 'VIDEO', text: L('格式不支持 (仅支持图片文件)', 'Unsupported format (Images only)') };
+    }
+    return { valid: true, ext: 'IMG', text: 'Image' };
+  }
+
+  /* 像素范围与匹配诊断 */
+  function evaluatePixelRange(width, height, modelKey, formatInfo) {
+    if (!formatInfo.valid) {
+      return { text: '❌ ' + formatInfo.text, status: 'error', code: 'invalid_format' };
+    }
+    if (!width || !height) {
+      return { text: L('正在读取图片信息...', 'Reading image specs...'), status: 'info', code: 'loading' };
+    }
+
     var maxDim = Math.max(width, height);
     var info = MATTING_MODELS_INFO[modelKey] || MATTING_MODELS_INFO['birefnet_rmbg'];
+    var fmtLabel = '[' + formatInfo.ext + ' ' + width + '×' + height + ']';
 
     if (maxDim > info.maxPx) {
       return {
-        text: L('⚠️ 当前尺寸 (' + width + '×' + height + ') 略高于推荐上限 (' + info.maxPx + 'px)，后端将自适应分块优化',
-                '⚠️ Resolution (' + width + '×' + height + ') exceeds recommended max (' + info.maxPx + 'px)'),
-        status: 'warning'
+        text: '⚠️ ' + fmtLabel + ' ' + L('分辨率偏大 (上限' + info.maxPx + 'px)，系统将自动优化分块', 'Resolution exceeds ' + info.maxPx + 'px, will auto-chunk'),
+        status: 'warning',
+        code: 'large'
       };
     } else if (maxDim < info.minPx) {
       return {
-        text: L('ℹ️ 当前尺寸 (' + width + '×' + height + ') 偏小，建议先经放大节点超分后再抠图效果更佳',
-                'ℹ️ Resolution (' + width + '×' + height + ') is small, upscale first for better result'),
-        status: 'notice'
+        text: 'ℹ️ ' + fmtLabel + ' ' + L('分辨率偏小 (建议≥' + info.minPx + 'px)，建议先经图片放大超分后再抠图', 'Low resolution, recommend upscale first'),
+        status: 'notice',
+        code: 'small'
       };
     } else {
       return {
-        text: L('✅ 当前尺寸 (' + width + '×' + height + ') 完美适配【' + info.name.split(' ')[0] + '】最佳像素区间',
-                '✅ Resolution (' + width + '×' + height + ') perfectly fits optimal range'),
-        status: 'success'
+        text: '✅ ' + fmtLabel + ' ' + L('格式与分辨率完美匹配 · 最佳发丝精修区间', 'Format & specs match optimal range perfectly'),
+        status: 'success',
+        code: 'perfect'
       };
     }
   }
@@ -165,46 +214,86 @@
     node.outputMode = node.outputMode || 'rgba'; // rgba, mask, solid
     node.solidColor = node.solidColor || '#FFFFFF';
     node.featherRadius = node.featherRadius != null ? node.featherRadius : 0;
+    node.selectedInputIdx = node.selectedInputIdx || 0;
+    node.descExpanded = !!node.descExpanded; // 描述默认隐藏，点击再显示
 
-    var upstream = findUpstreamImage(node.id);
+    var upstreams = findUpstreamImages(node.id);
+    if (node.selectedInputIdx >= upstreams.length) {
+      node.selectedInputIdx = 0;
+    }
+    var currentImg = upstreams[node.selectedInputIdx] || null;
     var activeModelInfo = MATTING_MODELS_INFO[node.mattingModel] || MATTING_MODELS_INFO['birefnet_rmbg'];
 
     var html = '';
-    html += '<div class="matting-node-container" style="display:flex; flex-direction:column; gap:10px; font-size:12px; color:#ddd; min-width:320px; padding:2px;">';
+    html += '<div class="matting-node-container" style="display:flex; flex-direction:column; gap:8px; font-size:12px; color:var(--text, #f8fafc); min-width:320px; font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;">';
 
-    /* 1. 适用像素范围与技术说明面板（用户核心需求） */
-    html += '<div class="matting-spec-card" style="background:rgba(30,35,48,0.85); border:1px solid rgba(80,120,200,0.3); border-radius:6px; padding:8px 10px; line-height:1.45;">';
-    html += '  <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;">';
-    html += '    <span style="font-weight:600; color:#8ab4f8; font-size:12px;">📐 ' + escapeHtmlSafe(L('抠图方式与适用像素范围', 'Matting Method & Pixel Specs')) + '</span>';
-    html += '    <span style="font-size:10px; background:#1a73e8; color:#fff; padding:1px 5px; border-radius:3px;">' + escapeHtmlSafe(activeModelInfo.tag) + '</span>';
+    /* 1. 规范折叠条（需求：描述默认隐藏，点击再显示；协调主题配色） */
+    html += '<div data-matting-toggle="desc" style="background:var(--soft, #1e293b); border:1px solid var(--line, #334155); border-radius:8px; padding:6px 10px; cursor:pointer; user-select:none; transition:all 0.15s ease;">';
+    html += '  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">';
+    html += '    <div style="display:flex; align-items:center; gap:6px; min-width:0; overflow:hidden;">';
+    html += '      <span style="font-size:11px; font-weight:700; color:var(--text, #f8fafc); white-space:nowrap;">📐 ' + escapeHtmlSafe(L('抠图规范', 'Matting Specs')) + '</span>';
+    html += '      <span style="font-size:10px; background:var(--soft-2, #334155); color:var(--muted, #94a3b8); border:1px solid var(--line, #475569); padding:1px 6px; border-radius:12px; white-space:nowrap;">' + escapeHtmlSafe(activeModelInfo.tag) + '</span>';
+    html += '    </div>';
+    html += '    <div style="display:flex; align-items:center; gap:4px; font-size:11px; color:var(--muted, #94a3b8);">';
+    html += '      <span>' + (node.descExpanded ? escapeHtmlSafe(L('收起', 'Hide')) : escapeHtmlSafe(L('详情', 'Details'))) + '</span>';
+    html += '      <span style="font-size:10px; transition:transform 0.15s ease; transform:' + (node.descExpanded ? 'rotate(180deg)' : 'rotate(0deg)') + ';">▼</span>';
+    html += '    </div>';
     html += '  </div>';
-    html += '  <div style="font-size:11px; color:#cbd5e1; margin-bottom:3px;">';
-    html += '    <b>' + escapeHtmlSafe(L('最佳像素区间：', 'Optimal Range: ')) + '</b>';
-    html += '    <span style="color:#4ade80; font-family:monospace; font-weight:bold;">' + escapeHtmlSafe(activeModelInfo.range) + '</span>';
-    html += '  </div>';
-    html += '  <div style="font-size:11px; color:#94a3b8;">' + escapeHtmlSafe(activeModelInfo.desc) + '</div>';
-    html += '</div>';
 
-    /* 2. 上游图片与实时像素诊断状态 */
-    html += '<div class="matting-input-preview" style="background:rgba(18,22,30,0.9); border:1px dashed #3a4556; border-radius:6px; padding:8px; display:flex; gap:10px; align-items:center;">';
-    if (upstream && upstream.url) {
-      html += '  <img src="' + escapeHtmlSafe(upstream.url) + '" data-matting-preview="input" style="width:54px; height:54px; object-fit:contain; background:#0f172a; border-radius:4px; border:1px solid #475569;" />';
-      html += '  <div style="flex:1; overflow:hidden;">';
-      html += '    <div style="font-weight:bold; color:#e2e8f0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtmlSafe(upstream.title) + '</div>';
-      html += '    <div class="matting-pixel-diag" style="font-size:11px; margin-top:2px; color:#38bdf8;">' + escapeHtmlSafe(L('已连接输入源', 'Connected source')) + '</div>';
+    // 展开后的详细描述面板
+    if (node.descExpanded) {
+      html += '  <div style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--line, #334155); font-size:11px; line-height:1.5;">';
+      html += '    <div style="margin-bottom:4px;"><span style="color:var(--muted, #94a3b8);">' + escapeHtmlSafe(L('最佳像素区间：', 'Optimal Range: ')) + '</span><span style="font-weight:600; color:var(--text, #f8fafc); font-family:monospace;">' + escapeHtmlSafe(activeModelInfo.range) + '</span></div>';
+      html += '    <div style="color:var(--muted, #94a3b8);">' + escapeHtmlSafe(activeModelInfo.desc) + '</div>';
       html += '  </div>';
-    } else {
-      html += '  <div style="color:#94a3b8; font-size:11px; padding:6px 2px;">' + escapeHtmlSafe(L('👈 请从左侧连入需要抠图的图片/生成结果', '👈 Connect upstream image node here')) + '</div>';
     }
     html += '</div>';
 
-    /* 3. 参数配置表单 */
-    html += '<div style="display:flex; flex-direction:column; gap:6px; background:rgba(25,30,42,0.6); padding:8px; border-radius:6px;">';
+    /* 2. 上游图片多输入管理与像素诊断（需求：传入多个时全部显示；格式与像素匹配/不匹配反馈） */
+    html += '<div class="matting-input-section" style="background:var(--soft, #1e293b); border:1px solid var(--line, #334155); border-radius:8px; padding:8px;">';
+
+    if (upstreams.length > 0) {
+      // (1) 多图数量胶囊与横排缩略图选择条
+      if (upstreams.length > 1) {
+        html += '<div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">';
+        html += '  <span style="font-size:11px; font-weight:600; color:var(--muted, #94a3b8);">📥 ' + escapeHtmlSafe(L('已连入输入源', 'Connected Inputs')) + ' (' + upstreams.length + ')</span>';
+        html += '  <span style="font-size:10px; color:var(--muted, #94a3b8);">' + escapeHtmlSafe(L('点击切换主焦点', 'Click to focus')) + '</span>';
+        html += '</div>';
+
+        html += '<div class="matting-thumb-row" style="display:flex; gap:6px; overflow-x:auto; padding-bottom:4px; margin-bottom:8px;">';
+        upstreams.forEach(function (item, idx) {
+          var isCur = (idx === node.selectedInputIdx);
+          html += '<div data-matting-select-idx="' + idx + '" style="position:relative; flex:0 0 46px; height:46px; border-radius:6px; overflow:hidden; cursor:pointer; border:2px solid ' + (isCur ? 'var(--text, #fff)' : 'var(--line, #334155)') + '; opacity:' + (isCur ? '1' : '0.65') + '; transition:all 0.15s ease;">';
+          html += '  <img src="' + escapeHtmlSafe(item.url) + '" style="width:100%; height:100%; object-fit:cover; background:#000;" />';
+          html += '  <span style="position:absolute; bottom:0; right:0; background:rgba(0,0,0,0.7); color:#fff; font-size:9px; padding:0 3px; border-top-left-radius:3px;">#' + (idx + 1) + '</span>';
+          html += '</div>';
+        });
+        html += '</div>';
+      }
+
+      // (2) 当前选定图片主预览与实时格式/像素诊断
+      var fmtInfo = evaluateFormat(currentImg.url);
+      html += '<div style="display:flex; gap:8px; align-items:center;">';
+      html += '  <img src="' + escapeHtmlSafe(currentImg.url) + '" data-matting-preview="main" style="width:50px; height:50px; object-fit:contain; background:var(--card-solid, #0f172a); border-radius:6px; border:1px solid var(--line, #334155);" />';
+      html += '  <div style="flex:1; min-width:0; overflow:hidden;">';
+      html += '    <div style="font-weight:600; font-size:11.5px; color:var(--text, #f8fafc); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtmlSafe(currentImg.title) + '</div>';
+      html += '    <div class="matting-pixel-diag" style="font-size:11px; margin-top:3px; line-height:1.3; color:var(--muted, #94a3b8);">' + escapeHtmlSafe(L('正在检测图片规格...', 'Checking specs...')) + '</div>';
+      html += '  </div>';
+      html += '</div>';
+
+    } else {
+      html += '<div style="color:var(--muted, #94a3b8); font-size:11px; padding:8px 4px; text-align:center;">' + escapeHtmlSafe(L('👈 请从左侧连入需要抠图的图片节点', '👈 Connect upstream image node here')) + '</div>';
+    }
+
+    html += '</div>';
+
+    /* 3. 参数配置表单（协调暗黑主题质感） */
+    html += '<div style="display:flex; flex-direction:column; gap:6px; background:var(--soft, #1e293b); padding:8px 10px; border-radius:8px; border:1px solid var(--line, #334155);">';
 
     // (1) 抠图算法下拉
-    html += '  <div style="display:flex; align-items:center; justify-content:space-between;">';
-    html += '    <span style="color:#94a3b8;">' + escapeHtmlSafe(L('抠图算法方式：', 'Algorithm: ')) + '</span>';
-    html += '    <select data-matting-control="model" style="background:#0f172a; color:#f1f5f9; border:1px solid #334155; border-radius:4px; padding:3px 6px; font-size:11px; max-width:180px;">';
+    html += '  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">';
+    html += '    <span style="color:var(--muted, #94a3b8); font-size:11px;">' + escapeHtmlSafe(L('算法模型：', 'Algorithm: ')) + '</span>';
+    html += '    <select data-matting-control="model" style="background:var(--card-solid, #0f172a); color:var(--text, #f8fafc); border:1px solid var(--line, #334155); border-radius:6px; padding:4px 8px; font-size:11px; outline:none; max-width:180px;">';
     Object.keys(MATTING_MODELS_INFO).forEach(function (k) {
       var item = MATTING_MODELS_INFO[k];
       var sel = (node.mattingModel === k) ? ' selected' : '';
@@ -214,56 +303,64 @@
     html += '  </div>';
 
     // (2) 输出模式
-    html += '  <div style="display:flex; align-items:center; justify-content:space-between;">';
-    html += '    <span style="color:#94a3b8;">' + escapeHtmlSafe(L('输出模式：', 'Output Mode: ')) + '</span>';
-    html += '    <select data-matting-control="outputMode" style="background:#0f172a; color:#f1f5f9; border:1px solid #334155; border-radius:4px; padding:3px 6px; font-size:11px;">';
+    html += '  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">';
+    html += '    <span style="color:var(--muted, #94a3b8); font-size:11px;">' + escapeHtmlSafe(L('输出模式：', 'Output Mode: ')) + '</span>';
+    html += '    <select data-matting-control="outputMode" style="background:var(--card-solid, #0f172a); color:var(--text, #f8fafc); border:1px solid var(--line, #334155); border-radius:6px; padding:4px 8px; font-size:11px; outline:none;">';
     html += '      <option value="rgba"' + (node.outputMode === 'rgba' ? ' selected' : '') + '>' + escapeHtmlSafe(L('透明背景 (PNG RGBA)', 'Transparent PNG')) + '</option>';
     html += '      <option value="mask"' + (node.outputMode === 'mask' ? ' selected' : '') + '>' + escapeHtmlSafe(L('Alpha 遮罩 (黑白 Mask)', 'Alpha Mask (B&W)')) + '</option>';
     html += '      <option value="solid"' + (node.outputMode === 'solid' ? ' selected' : '') + '>' + escapeHtmlSafe(L('纯色底替换 (Solid Color)', 'Solid Background')) + '</option>';
     html += '    </select>';
     html += '  </div>';
 
-    // (3) 纯色底颜色选择器（仅 solid 模式显示）
+    // (3) 纯色底选择器
     if (node.outputMode === 'solid') {
-      html += '  <div style="display:flex; align-items:center; justify-content:space-between;">';
-      html += '    <span style="color:#94a3b8;">' + escapeHtmlSafe(L('替换背景颜色：', 'Solid Color: ')) + '</span>';
+      html += '  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">';
+      html += '    <span style="color:var(--muted, #94a3b8); font-size:11px;">' + escapeHtmlSafe(L('替换背景色：', 'Solid Color: ')) + '</span>';
       html += '    <div style="display:flex; align-items:center; gap:6px;">';
-      html += '      <input type="color" data-matting-control="solidColor" value="' + escapeHtmlSafe(node.solidColor) + '" style="border:none; width:26px; height:22px; cursor:pointer; background:none;" />';
-      html += '      <span style="font-family:monospace; color:#cbd5e1; font-size:11px;">' + escapeHtmlSafe(node.solidColor) + '</span>';
+      html += '      <input type="color" data-matting-control="solidColor" value="' + escapeHtmlSafe(node.solidColor) + '" style="border:none; width:24px; height:22px; cursor:pointer; background:none; padding:0;" />';
+      html += '      <span style="font-family:monospace; color:var(--text, #f8fafc); font-size:11px;">' + escapeHtmlSafe(node.solidColor) + '</span>';
       html += '    </div>';
       html += '  </div>';
     }
 
     // (4) 边缘羽化
-    html += '  <div style="display:flex; align-items:center; justify-content:space-between;">';
-    html += '    <span style="color:#94a3b8;">' + escapeHtmlSafe(L('边缘羽化程度：', 'Feather Radius: ')) + '</span>';
+    html += '  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">';
+    html += '    <span style="color:var(--muted, #94a3b8); font-size:11px;">' + escapeHtmlSafe(L('边缘羽化：', 'Feather Radius: ')) + '</span>';
     html += '    <div style="display:flex; align-items:center; gap:6px;">';
-    html += '      <input type="range" data-matting-control="feather" min="0" max="10" step="1" value="' + escapeHtmlSafe(node.featherRadius) + '" style="width:90px; cursor:pointer;" />';
-    html += '      <span style="font-family:monospace; color:#cbd5e1; font-size:11px; width:16px;">' + escapeHtmlSafe(node.featherRadius) + 'px</span>';
+    html += '      <input type="range" data-matting-control="feather" min="0" max="10" step="1" value="' + escapeHtmlSafe(node.featherRadius) + '" style="width:85px; cursor:pointer; accent-color:var(--text, #fff);" />';
+    html += '      <span style="font-family:monospace; color:var(--text, #f8fafc); font-size:11px; width:16px;">' + escapeHtmlSafe(node.featherRadius) + 'px</span>';
     html += '    </div>';
     html += '  </div>';
 
     html += '</div>';
 
-    /* 4. 一键抠图处理按钮 */
-    var btnDisabled = (!upstream || !upstream.url) ? ' disabled' : '';
-    html += '<button data-matting-action="run" ' + btnDisabled + ' style="width:100%; padding:7px; background:' + (upstream && upstream.url ? '#2563eb' : '#334155') + '; color:#fff; border:none; border-radius:5px; font-weight:bold; cursor:' + (upstream && upstream.url ? 'pointer' : 'not-allowed') + '; display:flex; align-items:center; justify-content:center; gap:6px;">';
-    html += '  <span>✂️ ' + escapeHtmlSafe(L('一键提取前景 / 抠图', 'Run Background Removal')) + '</span>';
+    /* 4. 一键处理按钮（原生 .gen-btn 风格） */
+    var hasInputs = (upstreams.length > 0);
+    var runBtnLabel = (upstreams.length > 1)
+      ? ('✂️ ' + L('一键批量抠图 (' + upstreams.length + '张)', 'Run Batch Matting (' + upstreams.length + ')'))
+      : ('✂️ ' + L('一键提取前景 / 抠图', 'Run Matting'));
+
+    html += '<button data-matting-action="run" ' + (hasInputs ? '' : 'disabled') + ' style="width:100%; padding:8px 12px; background:var(--strong, #111827); color:var(--strong-text, #fff); border:1px solid var(--line, #334155); border-radius:10px; font-weight:700; font-size:12px; cursor:' + (hasInputs ? 'pointer' : 'not-allowed') + '; opacity:' + (hasInputs ? '1' : '0.45') + '; display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 2px 6px rgba(0,0,0,0.12); transition:all 0.15s ease;">';
+    html += '  <span>' + escapeHtmlSafe(runBtnLabel) + '</span>';
     html += '</button>';
 
-    /* 5. 抠图结果展示卡片 */
-    if (node.resultUrl) {
-      html += '<div class="matting-result-card" style="margin-top:2px; background:#0b0f19; border:1px solid #10b981; border-radius:6px; padding:8px;">';
+    /* 5. 结果卡片展示 */
+    var hasResults = (node.resultUrl || (Array.isArray(node.resultUrls) && node.resultUrls.length > 0));
+    if (hasResults) {
+      var displayUrl = node.resultUrl || node.resultUrls[0];
+      html += '<div class="matting-result-card" style="margin-top:2px; background:var(--soft, #1e293b); border:1px solid var(--line, #334155); border-radius:8px; padding:8px;">';
       html += '  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">';
-      html += '    <span style="color:#10b981; font-weight:600; font-size:11px;">✨ ' + escapeHtmlSafe(L('抠图处理完成', 'Matting Completed')) + '</span>';
-      html += '    <span style="color:#64748b; font-size:10px;">' + (node.lastElapsed ? node.lastElapsed + 'ms' : '') + '</span>';
+      html += '    <span style="font-weight:700; font-size:11px; color:var(--text, #f8fafc);">✨ ' + escapeHtmlSafe(L('抠图完成', 'Matting Done')) + (node.resultUrls && node.resultUrls.length > 1 ? ' (' + node.resultUrls.length + '张)' : '') + '</span>';
+      html += '    <span style="color:var(--muted, #94a3b8); font-size:10px;">' + (node.lastElapsed ? node.lastElapsed + 'ms' : '') + '</span>';
       html += '  </div>';
-      html += '  <div style="position:relative; width:100%; height:130px; background-image:linear-gradient(45deg, #1e293b 25%, transparent 25%), linear-gradient(-45deg, #1e293b 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1e293b 75%), linear-gradient(-45deg, transparent 75%, #1e293b 75%); background-size:16px 16px; background-position:0 0, 0 8px, 8px -8px, -8px 0px; border-radius:4px; display:flex; align-items:center; justify-content:center; overflow:hidden;">';
-      html += '    <img src="' + escapeHtmlSafe(node.resultUrl) + '" style="max-width:100%; max-height:100%; object-fit:contain;" />';
+
+      html += '  <div style="position:relative; width:100%; height:130px; background-image:linear-gradient(45deg, rgba(255,255,255,0.06) 25%, transparent 25%), linear-gradient(-45deg, rgba(255,255,255,0.06) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.06) 75%), linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.06) 75%); background-size:16px 16px; background-color:var(--card-solid, #0f172a); border-radius:6px; display:flex; align-items:center; justify-content:center; overflow:hidden; border:1px solid var(--line, #334155);">';
+      html += '    <img src="' + escapeHtmlSafe(displayUrl) + '" style="max-width:100%; max-height:100%; object-fit:contain;" />';
       html += '  </div>';
+
       html += '  <div style="display:flex; justify-content:space-between; margin-top:6px; gap:6px;">';
-      html += '    <a href="' + escapeHtmlSafe(node.resultUrl) + '" target="_blank" download style="flex:1; text-align:center; padding:4px; background:#1e293b; color:#38bdf8; text-decoration:none; border-radius:4px; font-size:11px;">📥 ' + escapeHtmlSafe(L('下载图片', 'Download')) + '</a>';
-      html += '    <button data-matting-action="copy-url" style="flex:1; padding:4px; background:#1e293b; color:#94a3b8; border:none; border-radius:4px; cursor:pointer; font-size:11px;">📋 ' + escapeHtmlSafe(L('复制路径', 'Copy URL')) + '</button>';
+      html += '    <a href="' + escapeHtmlSafe(displayUrl) + '" target="_blank" download style="flex:1; text-align:center; padding:5px; background:var(--card-solid, #0f172a); color:var(--text, #f8fafc); border:1px solid var(--line, #334155); text-decoration:none; border-radius:6px; font-size:11px; font-weight:600;">📥 ' + escapeHtmlSafe(L('下载图片', 'Download')) + '</a>';
+      html += '    <button data-matting-action="copy-url" style="flex:1; padding:5px; background:var(--card-solid, #0f172a); color:var(--muted, #94a3b8); border:1px solid var(--line, #334155); border-radius:6px; cursor:pointer; font-size:11px;">📋 ' + escapeHtmlSafe(L('复制路径', 'Copy URL')) + '</button>';
       html += '  </div>';
       html += '</div>';
     }
@@ -273,14 +370,35 @@
     container.innerHTML = html;
 
     // 绑定事件
-    bindMattingEvents(node, container, upstream);
+    bindMattingEvents(node, container, upstreams, currentImg);
   }
 
-  function bindMattingEvents(node, container, upstream) {
+  function bindMattingEvents(node, container, upstreams, currentImg) {
     // 阻止输入控件的拖拽冒泡
-    var controls = container.querySelectorAll('select, input, button, a');
+    var controls = container.querySelectorAll('select, input, button, a, [data-matting-toggle], [data-matting-select-idx]');
     controls.forEach(function (ctrl) {
       ctrl.addEventListener('mousedown', function (e) { e.stopPropagation(); }, true);
+    });
+
+    // 描述折叠展开切换
+    var toggleBtn = container.querySelector('[data-matting-toggle="desc"]');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', function () {
+        node.descExpanded = !node.descExpanded;
+        scheduleSaveSafe();
+        renderSafe();
+      });
+    }
+
+    // 切换选中的输入图片缩略图
+    var thumbItems = container.querySelectorAll('[data-matting-select-idx]');
+    thumbItems.forEach(function (thumb) {
+      thumb.addEventListener('click', function () {
+        var idx = parseInt(this.getAttribute('data-matting-select-idx'), 10) || 0;
+        node.selectedInputIdx = idx;
+        scheduleSaveSafe();
+        renderSafe();
+      });
     });
 
     // 模型选择
@@ -333,54 +451,95 @@
 
     // 复制 URL
     var copyBtn = container.querySelector('[data-matting-action="copy-url"]');
-    if (copyBtn && node.resultUrl) {
+    if (copyBtn) {
       copyBtn.addEventListener('click', function () {
-        navigator.clipboard.writeText(node.resultUrl).then(function () {
-          copyBtn.textContent = '✅ ' + L('已复制', 'Copied');
-          setTimeout(function () { copyBtn.textContent = '📋 ' + L('复制路径', 'Copy URL'); }, 1500);
-        });
+        var u = node.resultUrl || (node.resultUrls && node.resultUrls[0]) || '';
+        if (u) {
+          navigator.clipboard.writeText(u).then(function () {
+            copyBtn.textContent = '✅ ' + L('已复制', 'Copied');
+            setTimeout(function () { copyBtn.textContent = '📋 ' + L('复制路径', 'Copy URL'); }, 1500);
+          });
+        }
       });
     }
 
-    // 探测连入图片真实宽高
-    if (upstream && upstream.url) {
-      var imgObj = new Image();
-      imgObj.onload = function () {
-        var diag = evaluatePixelRange(imgObj.naturalWidth, imgObj.naturalHeight, node.mattingModel);
-        var diagEl = container.querySelector('.matting-pixel-diag');
+    // 实时探测当前选中图片的格式与分辨率并显示诊断结果
+    if (currentImg && currentImg.url) {
+      var fmtInfo = evaluateFormat(currentImg.url);
+      var diagEl = container.querySelector('.matting-pixel-diag');
+
+      if (!fmtInfo.valid) {
         if (diagEl) {
-          diagEl.textContent = diag.text;
-          diagEl.style.color = diag.status === 'warning' ? '#fbbf24' : (diag.status === 'success' ? '#4ade80' : '#38bdf8');
+          diagEl.textContent = '❌ ' + fmtInfo.text;
+          diagEl.style.color = '#ef4444';
         }
-      };
-      imgObj.src = upstream.url;
+      } else {
+        var imgObj = new Image();
+        imgObj.onload = function () {
+          var diag = evaluatePixelRange(imgObj.naturalWidth, imgObj.naturalHeight, node.mattingModel, fmtInfo);
+          if (diagEl) {
+            diagEl.textContent = diag.text;
+            if (diag.status === 'success') {
+              diagEl.style.color = '#22c55e';
+            } else if (diag.status === 'warning') {
+              diagEl.style.color = '#eab308';
+            } else if (diag.status === 'notice') {
+              diagEl.style.color = '#38bdf8';
+            } else {
+              diagEl.style.color = 'var(--muted, #94a3b8)';
+            }
+          }
+        };
+        imgObj.onerror = function () {
+          if (diagEl) {
+            diagEl.textContent = '⚠️ ' + L('无法加载图片文件，请检查上游节点', 'Failed to load image');
+            diagEl.style.color = '#ef4444';
+          }
+        };
+        imgObj.src = currentImg.url;
+      }
     }
 
-    // 执行抠图
+    // 执行抠图（支持单图与多图批量）
     var runBtn = container.querySelector('[data-matting-action="run"]');
     if (runBtn) {
       runBtn.addEventListener('click', function () {
-        if (!upstream || !upstream.url) return;
+        if (!upstreams || upstreams.length === 0) return;
         runBtn.disabled = true;
         runBtn.innerHTML = '<span>⏳ ' + escapeHtmlSafe(L('正在本地智能抠图中...', 'Processing Matting...')) + '</span>';
+
+        var reqBody = {
+          model_name: node.mattingModel || 'birefnet_rmbg',
+          output_mode: node.outputMode || 'rgba',
+          solid_color: node.solidColor || '#FFFFFF',
+          feather_radius: node.featherRadius || 0
+        };
+
+        if (upstreams.length > 1) {
+          reqBody.image_urls = upstreams.map(function (u) { return u.url; });
+        } else {
+          reqBody.image_url = upstreams[0].url;
+        }
 
         fetch('/api/ext/matting/process', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            image_url: upstream.url,
-            model_name: node.mattingModel || 'birefnet_rmbg',
-            output_mode: node.outputMode || 'rgba',
-            solid_color: node.solidColor || '#FFFFFF',
-            feather_radius: node.featherRadius || 0
-          })
+          body: JSON.stringify(reqBody)
         })
         .then(function (res) { return res.json(); })
         .then(function (data) {
-          if (data && data.success && data.url) {
-            node.resultUrl = data.url;
-            node.url = data.url; // 兼容标准 image/output
-            node.lastElapsed = data.elapsed_ms;
+          if (data && data.success) {
+            if (data.results && Array.isArray(data.results)) {
+              node.resultUrls = data.results.map(function (r) { return r.url; }).filter(Boolean);
+              node.resultUrl = node.resultUrls[0] || '';
+              node.url = node.resultUrl;
+              node.lastElapsed = data.elapsed_ms;
+            } else if (data.url) {
+              node.resultUrl = data.url;
+              node.resultUrls = [data.url];
+              node.url = data.url;
+              node.lastElapsed = data.elapsed_ms;
+            }
             scheduleSaveSafe();
             renderSafe();
           } else {
@@ -409,7 +568,8 @@
       mattingModel: 'birefnet_rmbg',
       outputMode: 'rgba',
       solidColor: '#FFFFFF',
-      featherRadius: 0
+      featherRadius: 0,
+      descExpanded: false
     };
     list.push(newNode);
     renderSafe();
@@ -467,8 +627,14 @@
           var inConns = conns.filter(function (c) { return c && c.to === gen.id; });
           inConns.forEach(function (c) {
             var src = list.find(function (n) { return n && n.id === c.from; });
-            if (src && src.type === NODE_TYPE && src.resultUrl) {
-              sources.push({ url: src.resultUrl, kind: 'image', name: src.title || 'Matting Output' });
+            if (src && src.type === NODE_TYPE) {
+              if (Array.isArray(src.resultUrls) && src.resultUrls.length > 0) {
+                src.resultUrls.forEach(function (u, i) {
+                  sources.push({ url: u, kind: 'image', name: (src.title || 'Matting Output') + ' #' + (i + 1) });
+                });
+              } else if (src.resultUrl) {
+                sources.push({ url: src.resultUrl, kind: 'image', name: src.title || 'Matting Output' });
+              }
             }
           });
         }
@@ -561,7 +727,6 @@
   window.addEventListener('load', ensureMattingMenuButton);
   setInterval(ensureMattingMenuButton, 1000);
 
-  // 包装 openCreateMenu，确保右键时立刻注入
   var origOpenCreateMenu = window.openCreateMenu;
   if (typeof origOpenCreateMenu === 'function') {
     window.openCreateMenu = function () {

@@ -1,7 +1,7 @@
 """FastAPI APIRouter for the Matting Node feature."""
 from __future__ import annotations
 
-from typing import Optional
+from typing import List, Optional
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -11,7 +11,8 @@ router = APIRouter(prefix="/api/ext/matting", tags=["feng-matting"])
 
 
 class MattingProcessRequest(BaseModel):
-    image_url: str = Field(..., description="输入的图片 URL、相对 /output 路径或 Data URL")
+    image_url: Optional[str] = Field(None, description="输入的单张图片 URL、相对 /output 路径或 Data URL")
+    image_urls: Optional[List[str]] = Field(None, description="批量输入的图片 URL 列表")
     model_name: str = Field("birefnet_rmbg", description="抠图模型名称")
     output_mode: str = Field("rgba", description="输出模式：rgba (透明通道) / mask (遮罩) / solid (纯色底)")
     solid_color: Optional[str] = Field("#FFFFFF", description="纯色背景替换颜色 Hex 码")
@@ -30,13 +31,22 @@ async def list_models():
 
 @router.post("/process")
 async def process_matting_api(request: MattingProcessRequest):
-    """提交本地抠图任务。"""
-    result = service.process_matting(
-        image_source=request.image_url,
+    """提交本地抠图任务（支持单图与多图批量）。"""
+    if request.image_urls and len(request.image_urls) > 0:
+        return service.process_matting_batch(
+            image_sources=request.image_urls,
+            model_name=request.model_name,
+            output_mode=request.output_mode,
+            solid_color=request.solid_color or "#FFFFFF",
+            feather_radius=request.feather_radius or 0,
+            erode_dilate=request.erode_dilate or 0,
+        )
+
+    return service.process_matting(
+        image_source=request.image_url or "",
         model_name=request.model_name,
         output_mode=request.output_mode,
         solid_color=request.solid_color or "#FFFFFF",
         feather_radius=request.feather_radius or 0,
         erode_dilate=request.erode_dilate or 0,
     )
-    return result

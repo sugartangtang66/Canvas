@@ -8,7 +8,8 @@
  * 4. 实时尺寸计算与规格诊断反馈；
  * 5. 多图连入队列管理与自定义并发数调度 (1~4 线程并行)；
  * 6. 多通道独立动态进度条；
- * 7. 类似 API 生成节点：处理完成实时在右侧创建/连线标准 OUTPUT 节点并逐张追加上屏。
+ * 7. 类似 API 生成节点：处理完成实时在右侧创建/连线标准 OUTPUT 节点并逐张追加上屏；
+ * 8. 完整挂载至原生 #createMenu 右键菜单、菜单添加钩子 (menuAdd) 及端点连线系统 (ports & canConnect)。
  */
 (function () {
   'use strict';
@@ -539,7 +540,7 @@
       };
     }
 
-    // 快捷画幅比例计算（根据当前焦点图的宽高自动计算需要的补足像素）
+    // 快捷画幅比例计算
     var ratioButtons = container.querySelectorAll('[data-outpaint-ratio]');
     ratioButtons.forEach(function (btn) {
       btn.onclick = function (e) {
@@ -741,82 +742,189 @@
     }
   }
 
+  /* 添加扩图节点实例 */
+  function addOutpaintNode(point) {
+    var list = readNodes();
+    if (!list) return;
+    var pt = point || { x: 300, y: 200 };
+    var newNode = {
+      id: uidSafe('node_outpaint'),
+      type: NODE_TYPE,
+      title: L('AI 智能扩图', 'AI Outpaint'),
+      x: pt.x,
+      y: pt.y,
+      outpaintMode: 'ai_outpaint',
+      padTop: 100,
+      padBottom: 100,
+      padLeft: 100,
+      padRight: 100,
+      solidColor: '#FFFFFF',
+      concurrency: 2,
+      descExpanded: false
+    };
+    list.push(newNode);
+    renderSafe();
+    scheduleSaveSafe();
+    return newNode;
+  }
+
+  function ensurePorts(el, node) {
+    try {
+      if (!el.querySelector('.port.in')) {
+        el.insertAdjacentHTML('beforeend', '<div class="port in" title="' + escapeHtmlSafe(L('连入待扩图的图片', 'Connect image here')) + '"></div>');
+      }
+      if (!el.querySelector('.port.out')) {
+        el.insertAdjacentHTML('beforeend', '<div class="port out" title="' + escapeHtmlSafe(L('输出扩图结果', 'Drag to connect output')) + '"></div>');
+      }
+    } catch (e) {}
+    try {
+      var out = el.querySelector('.port.out');
+      if (out) out.onmousedown = function (e) { if (e.button === 0 && !e.shiftKey && typeof startLink === 'function') startLink(e, node.id, 'out'); };
+      var inp = el.querySelector('.port.in');
+      if (inp) inp.onmousedown = function (e) { if (e.button === 0 && !e.shiftKey && typeof startLink === 'function') startLink(e, node.id, 'in'); };
+    } catch (e) {}
+  }
+
   /* 拦截原生渲染钩子，注册扩图节点 UI */
   var origRenderNode = window.renderNode;
   if (typeof origRenderNode === 'function') {
-    window.renderNode = function (node, container) {
-      if (node && node.type === NODE_TYPE) {
-        container.innerHTML = '';
-        renderOutpaintBody(node, container);
-        return;
-      }
-      return origRenderNode.apply(this, arguments);
+    window.renderNode = function (node) {
+      var el = origRenderNode.apply(this, arguments);
+      try {
+        if (!node || node.type !== NODE_TYPE || !el) return el;
+
+        var titleEl = el.querySelector('.node-title');
+        if (titleEl) titleEl.textContent = L('🎨 AI 智能扩图', '🎨 AI Outpaint Node');
+
+        var body = el.querySelector('.node-body');
+        if (body) {
+          renderOutpaintBody(node, body);
+        }
+        ensurePorts(el, node);
+      } catch (e) {}
+      return el;
     };
   }
 
-  /* 注入右键新建菜单与连线创建 */
-  function injectCreateMenu() {
-    var origOpenCreateMenu = window.openCreateMenu;
-    if (typeof origOpenCreateMenu === 'function') {
-      window.openCreateMenu = function (x, y, fromNodeId) {
-        origOpenCreateMenu.apply(this, arguments);
-
-        var menu = document.querySelector('.context-menu, .create-node-menu, #createNodeMenu');
-        if (!menu) return;
-
-        if (menu.querySelector('[data-feng-outpaint-item]')) return;
-
-        var item = document.createElement('div');
-        item.setAttribute('data-feng-outpaint-item', 'true');
-        item.className = 'menu-item';
-        item.style.cssText = 'display:flex; align-items:center; gap:8px; padding:6px 12px; cursor:pointer; font-size:12px; color:var(--text, #f8fafc); transition:background 0.15s ease;';
-        item.innerHTML = '<span>🎨</span><span>' + escapeHtmlSafe(L('AI 智能扩图节点', 'AI Outpaint Node')) + '</span>';
-
-        item.onmouseenter = function () { item.style.background = 'var(--soft-2, #334155)'; };
-        item.onmouseleave = function () { item.style.background = 'transparent'; };
-
-        item.onclick = function (e) {
-          e.stopPropagation();
-          if (typeof menu.remove === 'function') menu.remove();
-
-          var list = readNodes();
-          var conns = readConnections();
-          if (!list) return;
-
-          var newNode = {
-            id: uidSafe('outpaint'),
-            type: NODE_TYPE,
-            title: L('AI 智能扩图', 'AI Outpaint'),
-            x: x || 300,
-            y: y || 200,
-            outpaintMode: 'ai_outpaint',
-            padTop: 100,
-            padBottom: 100,
-            padLeft: 100,
-            padRight: 100,
-            solidColor: '#FFFFFF',
-            concurrency: 2
-          };
-          list.push(newNode);
-
-          if (fromNodeId && conns) {
-            conns.push({
-              id: uidSafe('c'),
-              from: fromNodeId,
-              to: newNode.id
-            });
-          }
-
-          scheduleSaveSafe();
-          renderSafe();
-        };
-
-        menu.appendChild(item);
-      };
-    }
+  /* 支持下游节点读取扩图产物 */
+  var origGeneratorSources = window.generatorSources;
+  if (typeof origGeneratorSources === 'function') {
+    window.generatorSources = function (gen) {
+      var sources = origGeneratorSources.apply(this, arguments) || [];
+      try {
+        var conns = readConnections();
+        var list = readNodes();
+        if (conns && list && gen) {
+          var inConns = conns.filter(function (c) { return c && c.to === gen.id; });
+          inConns.forEach(function (c) {
+            var src = list.find(function (n) { return n && n.id === c.from; });
+            if (src && src.type === NODE_TYPE) {
+              if (Array.isArray(src.resultUrls) && src.resultUrls.length > 0) {
+                src.resultUrls.forEach(function (u, i) {
+                  sources.push({ url: u, kind: 'image', name: (src.title || 'Outpaint Output') + ' #' + (i + 1) });
+                });
+              } else if (src.resultUrl) {
+                sources.push({ url: src.resultUrl, kind: 'image', name: src.title || 'Outpaint Output' });
+              }
+            }
+          });
+        }
+      } catch (e) {}
+      return sources;
+    };
   }
 
-  injectCreateMenu();
+  /* 允许连线创建连接 */
+  var origCanConnect = window.canConnect;
+  if (typeof origCanConnect === 'function') {
+    window.canConnect = function (fromId, toId) {
+      try {
+        var list = readNodes();
+        if (list) {
+          var from = list.find(function (n) { return n && n.id === fromId; });
+          var to = list.find(function (n) { return n && n.id === toId; });
+          if (from && to) {
+            if (from.type === NODE_TYPE || to.type === NODE_TYPE) {
+              return from.id !== to.id;
+            }
+          }
+        }
+      } catch (e) {}
+      return origCanConnect.apply(this, arguments);
+    };
+  }
 
-  console.log('[FengFeatures] AI 智能扩图节点 (Outpaint Node) 前端模块注入成功');
+  var origMenuAdd = window.menuAdd;
+  if (typeof origMenuAdd === 'function') {
+    window.menuAdd = function (type) {
+      if (type === NODE_TYPE) {
+        try { if (typeof closeCreateMenu === 'function') closeCreateMenu(); } catch (e) {}
+        var pt = null;
+        try { pt = typeof menuPoint !== 'undefined' ? menuPoint : null; } catch (e) {}
+        return addOutpaintNode(pt);
+      }
+      return origMenuAdd.apply(this, arguments);
+    };
+  }
+
+  var origCreateNodeByType = window.createNodeByType;
+  if (typeof origCreateNodeByType === 'function') {
+    window.createNodeByType = function (type, point) {
+      if (type === NODE_TYPE) return addOutpaintNode(point);
+      return origCreateNodeByType.apply(this, arguments);
+    };
+  }
+
+  var origDefaultNodeSize = window.defaultNodeSize;
+  if (typeof origDefaultNodeSize === 'function') {
+    window.defaultNodeSize = function (type) {
+      if (type === NODE_TYPE) return { w: 340, h: 0 };
+      return origDefaultNodeSize.apply(this, arguments);
+    };
+  }
+
+  function refreshIconsSoon() {
+    try {
+      if (typeof lucide !== 'undefined' && lucide.createIcons) {
+        setTimeout(function () { try { lucide.createIcons(); } catch (e) {} }, 0);
+      }
+    } catch (e) {}
+  }
+
+  /* 注入右键新建菜单 #createMenu */
+  function ensureOutpaintMenuButton() {
+    try {
+      var menu = document.getElementById('createMenu');
+      if (!menu || menu.querySelector('[data-feng-outpaint-menu]')) return;
+      var btn = document.createElement('button');
+      btn.className = 'menu-btn';
+      btn.setAttribute('data-feng-outpaint-menu', '1');
+      btn.innerHTML = '<i data-lucide="maximize" class="w-4 h-4"></i><span>' + escapeHtmlSafe(L('AI 智能扩图', 'AI Outpaint Node')) + '</span>';
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        try { if (typeof window.menuAdd === 'function') window.menuAdd(NODE_TYPE); } catch (err) {}
+      });
+      menu.appendChild(btn);
+      refreshIconsSoon();
+    } catch (e) {}
+  }
+
+  ensureOutpaintMenuButton();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', ensureOutpaintMenuButton, { once: true });
+  } else {
+    setTimeout(ensureOutpaintMenuButton, 0);
+  }
+  window.addEventListener('load', ensureOutpaintMenuButton);
+  setInterval(ensureOutpaintMenuButton, 1000);
+
+  var origOpenCreateMenu = window.openCreateMenu;
+  if (typeof origOpenCreateMenu === 'function') {
+    window.openCreateMenu = function () {
+      ensureOutpaintMenuButton();
+      return origOpenCreateMenu.apply(this, arguments);
+    };
+  }
+
+  console.log('[FengFeatures] AI 智能扩图节点 (Outpaint Node) 前端生态模块注入成功');
 })();

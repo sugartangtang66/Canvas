@@ -57,33 +57,33 @@
 
   /* 抠图模型与像素适用规范说明字典 */
   var MATTING_MODELS_INFO = {
-    'ecommerce_solid': {
-      name: L('电商/白底商品实心去底 (100%纯实心·秒级)', 'E-Commerce Solid Matting (100% Solid)'),
-      tag: L('推荐·商品实心', 'Rec·Solid'),
-      range: L('任意分辨率 (500px ~ 4096px+)', 'Unlimited (500px ~ 4096px+)'),
-      desc: L('基于外轮廓泛洪与二值连通域算法，帽子/鞋包/产品内部100%实心绝不半透明，边缘平滑干净。', 'Outer floodfill algorithm, guarantees 100% solid opacity without transparency.'),
-      minPx: 100,
-      maxPx: 99999
+    'u2net_isnet': {
+      name: L('IS-Net / Rembg 通用 AI (深度学习·推荐)', 'IS-Net / Rembg AI (Salient Object)'),
+      tag: L('推荐·AI语义分割', 'Rec·AI Salient'),
+      range: '512×512 ~ 4096×4096',
+      desc: L('深度神经网络显著目标分割，智能识别主体轮廓、镂空内里与抽绳锁扣，主体纯实心不透光。', 'Deep neural network salient object segmentation, preserves hollows and hardware details.'),
+      minPx: 256,
+      maxPx: 4096
     },
     'birefnet_rmbg': {
       name: L('RMBG-2.0 / BiRefNet (高精发丝级 AI 模型)', 'RMBG-2.0 / BiRefNet (Hair-level AI)'),
-      tag: L('发丝精修·需rembg', 'Hair·Needs rembg'),
+      tag: L('发丝精修·双向参考', 'Hair·BiRefNet'),
       range: '1024×1024 ~ 4096×4096',
-      desc: L('双向参考网络架构，对发丝、婚纱透明薄纱、玻璃微边缘细节还原最强。', 'BiRefNet architecture, best for hair, veil transparency and glass edges.'),
+      desc: L('基于 BiRefNet 双向参考网络，发丝、婚纱透明薄纱、玻璃微边缘细节还原最强。', 'BiRefNet architecture, best for hair, veil transparency and glass edges.'),
       minPx: 512,
       maxPx: 4096
     },
-    'u2net_isnet': {
-      name: L('IS-Net / Rembg 通用 AI (显著目标检测)', 'IS-Net / Rembg (Fast General AI)'),
-      tag: L('通用AI·需rembg', 'General AI'),
-      range: '512×512 ~ 2048×2048',
-      desc: L('显著性物体检测，适合普通商品、人像、图标，需安装 rembg 环境。', 'Salient object detection, suitable for general subjects.'),
-      minPx: 256,
-      maxPx: 2048
+    'ecommerce_solid': {
+      name: L('白底商品实心去底 (泛洪算法·秒级)', 'E-Commerce Solid Matting (FloodFill)'),
+      tag: L('纯色秒出', 'Fast Solid'),
+      range: L('任意分辨率 (500px ~ 4096px+)', 'Unlimited (500px ~ 4096px+)'),
+      desc: L('基于外轮廓泛洪与二值连通域算法，适合纯白底或纯色背景商品图。', 'Outer floodfill algorithm for solid white or plain backgrounds.'),
+      minPx: 100,
+      maxPx: 99999
     },
     'u2net_human': {
       name: L('U2-Net Human (人像专精 AI)', 'U2-Net Human (Portrait AI)'),
-      tag: L('人像肢体·需rembg', 'Portrait AI'),
+      tag: L('人像肢体', 'Portrait AI'),
       range: '512×512 ~ 2048×2048',
       desc: L('针对全身/半身人像肢体姿态与轮廓进行专有人像先验优化。', 'Optimized for full-body / half-body human portraits.'),
       minPx: 384,
@@ -261,7 +261,7 @@
 
   /* 渲染 Matting 节点 UI */
   function renderMattingBody(node, container) {
-    node.mattingModel = node.mattingModel || 'ecommerce_solid';
+    node.mattingModel = node.mattingModel || 'u2net_isnet';
     node.outputMode = node.outputMode || 'rgba';
     node.solidColor = node.solidColor || '#FFFFFF';
     node.featherRadius = node.featherRadius != null ? node.featherRadius : 0;
@@ -641,7 +641,7 @@
       title: L('智能抠图', 'Matting Node'),
       x: pt.x,
       y: pt.y,
-      mattingModel: 'ecommerce_solid',
+      mattingModel: 'u2net_isnet',
       outputMode: 'rgba',
       solidColor: '#FFFFFF',
       featherRadius: 0,

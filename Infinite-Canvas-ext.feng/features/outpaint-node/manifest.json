@@ -1,0 +1,11 @@
+{
+  "name": "outpaint-node",
+  "displayName": "AI 扩图节点",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "提供本地化与 AI 智能画面外延扩图节点，支持自定义上下左右像素外扩、九宫格锚点固定、比例快捷预设、纯色/透明/模糊垫充及 Mask 掩膜生成。",
+  "targets": [
+    "canvas.html",
+    "smart-canvas.html"
+  ]
+}

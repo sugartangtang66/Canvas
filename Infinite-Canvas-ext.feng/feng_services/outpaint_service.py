@@ -1,0 +1,352 @@
+"""Outpaint (Canvas Expansion) Service for Infinite-Canvas-ext.feng.
+
+Provides image canvas expansion in four directions (top, bottom, left, right)
+with specified pixels or aspect-ratio presets. Supports transparent padding,
+solid color fill, edge blur/replicate, and AI outpainting mask generation.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
+import os
+import time
+import urllib.parse
+from typing import Any, Dict, List, Optional, Tuple
+
+from PIL import Image, ImageFilter, ImageOps
+
+EXT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+APP_DIR = os.path.abspath(os.path.join(EXT_DIR, "..", "Infinite-Canvas"))
+OUTPUT_DIR = os.path.join(APP_DIR, "output")
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+
+def get_supported_fill_modes() -> List[Dict[str, Any]]:
+    """获取支持的画面扩展模式。"""
+    return [
+        {
+            "id": "ai_outpaint",
+            "name": "AI 智能景深外延 (Outpainting)",
+            "tag": "推荐·AI外延",
+            "range": "支持自定义像素扩图与 Mask 掩膜生成",
+            "desc": "生成扩图底图与扩展区域专属黑白 Mask 掩膜，支持结合提示词由 AI 模型无缝补全背景与两侧景深。",
+            "requires_mask": True,
+        },
+        {
+            "id": "transparent",
+            "name": "透明背景垫充 (PNG RGBA)",
+            "tag": "透明底",
+            "range": "任意像素 (0 ~ 8000px+)",
+            "desc": "向外扩展透明画布，保留原图完整像素，适合需要保留透明 Alpha 通道的主体排版。",
+            "requires_mask": False,
+        },
+        {
+            "id": "solid",
+            "name": "纯色背景垫充 (Solid Color)",
+            "tag": "纯色底",
+            "range": "任意像素 (0 ~ 8000px+)",
+            "desc": "使用指定纯色（如纯白、纯黑或自定义色）向外扩展画布，适合商品白底图版面延展。",
+            "requires_mask": False,
+        },
+        {
+            "id": "edge_blur",
+            "name": "边缘高斯虚化 (Blur Padding)",
+            "tag": "氛围虚化",
+            "range": "任意像素",
+            "desc": "将原图边缘像素放大并进行高斯模糊作为外扩背景，营造景深氛围感，适合竖版转横版壁纸/海报。",
+            "requires_mask": False,
+        },
+        {
+            "id": "edge_replicate",
+            "name": "边缘像素延展 (Edge Replicate)",
+            "tag": "边缘镜像",
+            "range": "任意像素",
+            "desc": "按边缘像素镜像外推延展画面，适合纹理、渐变背景等规则画面扩展。",
+            "requires_mask": False,
+        },
+    ]
+
+
+def resolve_image_path(ref_url: str) -> Optional[str]:
+    """解析画布中的相对路径、本地文件或 URL 对应的本地绝对文件。"""
+    if not ref_url:
+        return None
+    ref_url = str(ref_url).strip()
+
+    if os.path.isabs(ref_url) and os.path.exists(ref_url):
+        return ref_url
+
+    url_path = ref_url
+    if ref_url.startswith("http://") or ref_url.startswith("https://") or ref_url.startswith("file://"):
+        try:
+            parsed = urllib.parse.urlparse(ref_url)
+            url_path = parsed.path
+        except Exception:
+            url_path = ref_url
+
+    url_path = urllib.parse.unquote(url_path)
+
+    if url_path.startswith("/output/"):
+        rel = url_path[len("/output/"):].lstrip("/\\")
+        p = os.path.join(OUTPUT_DIR, rel)
+        if os.path.exists(p):
+            return p
+
+    if url_path.startswith("/assets/"):
+        rel = url_path[len("/assets/"):].lstrip("/\\")
+        p = os.path.join(APP_DIR, "assets", rel)
+        if os.path.exists(p):
+            return p
+
+    fname = os.path.basename(url_path)
+    if fname:
+        candidates = [
+            os.path.join(OUTPUT_DIR, fname),
+            os.path.join(APP_DIR, "assets", "output", fname),
+            os.path.join(APP_DIR, "assets", "input", fname),
+            os.path.join(APP_DIR, "assets", fname),
+            os.path.join(APP_DIR, fname),
+        ]
+        for cand in candidates:
+            if os.path.exists(cand):
+                return cand
+
+    return None
+
+
+def load_image_from_source(source: str) -> Tuple[Optional[Image.Image], Optional[str]]:
+    """加载图片对象，支持本地路径、Data URL (base64) 或 URL。"""
+    if not source:
+        return None, "未提供图片源"
+
+    source = source.strip()
+
+    if source.startswith("data:image/"):
+        try:
+            header, encoded = source.split(",", 1)
+            data = base64.b64decode(encoded)
+            img = Image.open(io.BytesIO(data))
+            return img.convert("RGBA"), None
+        except Exception as e:
+            return None, f"解析 Data URL 失败: {e}"
+
+    local_path = resolve_image_path(source)
+    if local_path and os.path.exists(local_path):
+        try:
+            img = Image.open(local_path)
+            return img.convert("RGBA"), None
+        except Exception as e:
+            return None, f"打开本地图片失败 ({local_path}): {e}"
+
+    if source.startswith("http://") or source.startswith("https://"):
+        try:
+            import requests
+            resp = requests.get(source, timeout=15)
+            if resp.status_code == 200:
+                img = Image.open(io.BytesIO(resp.content))
+                return img.convert("RGBA"), None
+            return None, f"下载远端图片失败: HTTP {resp.status_code}"
+        except Exception as e:
+            return None, f"获取远端图片异常: {e}"
+
+    return None, f"无法找到或识别指定的图片源: {source}"
+
+
+def hex_to_rgba(hex_code: str, alpha: int = 255) -> Tuple[int, int, int, int]:
+    """将 Hex 颜色转换为 RGBA 元组。"""
+    s = hex_code.lstrip("#")
+    if len(s) == 3:
+        s = "".join([c * 2 for c in s])
+    if len(s) >= 6:
+        r = int(s[0:2], 16)
+        g = int(s[2:4], 16)
+        b = int(s[4:6], 16)
+        a = int(s[6:8], 16) if len(s) >= 8 else alpha
+        return (r, g, b, a)
+    return (255, 255, 255, alpha)
+
+
+def create_outpaint_padding(
+    img: Image.Image,
+    top: int = 0,
+    bottom: int = 0,
+    left: int = 0,
+    right: int = 0,
+    fill_mode: str = "ai_outpaint",
+    solid_color: str = "#FFFFFF",
+    blur_radius: int = 25,
+) -> Tuple[Image.Image, Image.Image]:
+    """
+    根据上下左右指定像素扩展画布。
+    返回: (扩展后的画面图片, 对应的黑白 Mask 掩膜图片)
+    Mask 规则: 原图区域为黑色(0)，新扩展的外延区域为白色(255)。
+    """
+    orig_w, orig_h = img.size
+    top = max(0, int(top))
+    bottom = max(0, int(bottom))
+    left = max(0, int(left))
+    right = max(0, int(right))
+
+    target_w = orig_w + left + right
+    target_h = orig_h + top + bottom
+
+    # 1. 创建基础画布
+    if fill_mode == "transparent":
+        canvas = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
+    elif fill_mode == "solid":
+        bg_col = hex_to_rgba(solid_color)
+        canvas = Image.new("RGBA", (target_w, target_h), bg_col)
+    elif fill_mode == "edge_blur":
+        # 边缘高斯虚化：将原图拉伸铺满全画幅后进行重度模糊
+        bg_stretched = img.resize((target_w, target_h), resample=Image.Resampling.BILINEAR)
+        bg_blurred = bg_stretched.filter(ImageFilter.GaussianBlur(radius=max(10, blur_radius)))
+        canvas = bg_blurred.convert("RGBA")
+    elif fill_mode == "edge_replicate":
+        # 边缘镜像延展
+        canvas = ImageOps.pad(img, (target_w, target_h), centering=(left / max(1, left + right) if (left + right) > 0 else 0.5, top / max(1, top + bottom) if (top + bottom) > 0 else 0.5))
+        canvas = canvas.convert("RGBA")
+    else:
+        # ai_outpaint 默认垫底：先以柔和边缘模糊底作为底层，配合 Mask
+        bg_stretched = img.resize((target_w, target_h), resample=Image.Resampling.BILINEAR)
+        canvas = bg_stretched.filter(ImageFilter.GaussianBlur(radius=15)).convert("RGBA")
+
+    # 2. 将原图贴入指定位置 (left, top)
+    paste_x = left
+    paste_y = top
+    canvas.paste(img, (paste_x, paste_y), img if img.mode == "RGBA" else None)
+
+    # 3. 创建专属 Mask 掩膜（全白画布，原图区域填黑）
+    mask = Image.new("L", (target_w, target_h), 255)
+    orig_rect = Image.new("L", (orig_w, orig_h), 0)
+    mask.paste(orig_rect, (paste_x, paste_y))
+
+    return canvas, mask
+
+
+def process_outpaint(
+    image_source: str,
+    top: int = 0,
+    bottom: int = 0,
+    left: int = 0,
+    right: int = 0,
+    fill_mode: str = "ai_outpaint",
+    solid_color: str = "#FFFFFF",
+    prompt: str = "",
+    generate_mask: bool = True,
+) -> Dict[str, Any]:
+    """执行单个扩图任务并持久化至 output 目录。"""
+    t0 = time.time()
+    img, err = load_image_from_source(image_source)
+    if err or img is None:
+        return {"success": False, "error": err or "图片加载失败"}
+
+    orig_w, orig_h = img.size
+    top = max(0, int(top))
+    bottom = max(0, int(bottom))
+    left = max(0, int(left))
+    right = max(0, int(right))
+
+    # 如果所有方向外扩都是 0，直接返回原图
+    if top == 0 and bottom == 0 and left == 0 and right == 0:
+        target_w, target_h = orig_w, orig_h
+        res_img = img
+        mask_img = Image.new("L", (orig_w, orig_h), 0)
+    else:
+        res_img, mask_img = create_outpaint_padding(
+            img=img,
+            top=top,
+            bottom=bottom,
+            left=left,
+            right=right,
+            fill_mode=fill_mode,
+            solid_color=solid_color,
+        )
+        target_w, target_h = res_img.size
+
+    # 保存扩图结果文件
+    stamp = int(time.time() * 1000)
+    hash_str = hashlib.md5(f"{image_source}_{top}_{bottom}_{left}_{right}_{fill_mode}_{stamp}".encode()).hexdigest()[:8]
+    ext = "png"
+    out_name = f"outpaint_{hash_str}_{stamp}.{ext}"
+    out_path = os.path.join(OUTPUT_DIR, out_name)
+
+    res_img.save(out_path, format="PNG")
+    result_url = f"/output/{out_name}"
+
+    mask_url = None
+    if generate_mask:
+        mask_name = f"outpaint_mask_{hash_str}_{stamp}.png"
+        mask_path = os.path.join(OUTPUT_DIR, mask_name)
+        mask_img.save(mask_path, format="PNG")
+        mask_url = f"/output/{mask_name}"
+
+    cost_ms = int((time.time() - t0) * 1000)
+
+    return {
+        "success": True,
+        "url": result_url,
+        "mask_url": mask_url,
+        "original_size": [orig_w, orig_h],
+        "target_size": [target_w, target_h],
+        "expanded_px": {
+            "top": top,
+            "bottom": bottom,
+            "left": left,
+            "right": right,
+        },
+        "mode": fill_mode,
+        "prompt": prompt,
+        "cost_ms": cost_ms,
+        "status_text": f"扩图完成：{orig_w}×{orig_h} ➔ {target_w}×{target_h} (上+{top} 下+{bottom} 左+{left} 右+{right})",
+    }
+
+
+def process_outpaint_batch(
+    image_sources: List[str],
+    top: int = 0,
+    bottom: int = 0,
+    left: int = 0,
+    right: int = 0,
+    fill_mode: str = "ai_outpaint",
+    solid_color: str = "#FFFFFF",
+    prompt: str = "",
+    generate_mask: bool = True,
+) -> Dict[str, Any]:
+    """批量执行扩图任务。"""
+    t0 = time.time()
+    results = []
+    errors = []
+
+    for src in image_sources:
+        if not src:
+            continue
+        res = process_outpaint(
+            image_source=src,
+            top=top,
+            bottom=bottom,
+            left=left,
+            right=right,
+            fill_mode=fill_mode,
+            solid_color=solid_color,
+            prompt=prompt,
+            generate_mask=generate_mask,
+        )
+        if res.get("success"):
+            results.append(res)
+        else:
+            errors.append({"source": src, "error": res.get("error", "未知错误")})
+
+    total_cost = int((time.time() - t0) * 1000)
+    urls = [r["url"] for r in results if "url" in r]
+
+    return {
+        "success": len(results) > 0,
+        "total": len(image_sources),
+        "completed": len(results),
+        "failed": len(errors),
+        "results": results,
+        "urls": urls,
+        "errors": errors,
+        "total_cost_ms": total_cost,
+    }

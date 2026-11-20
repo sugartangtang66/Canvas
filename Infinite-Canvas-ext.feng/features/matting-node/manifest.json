@@ -1,0 +1,11 @@
+{
+  "name": "matting-node",
+  "displayName": "智能抠图节点",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "提供本地化智能抠图节点，支持发丝级背景去除、纯色替换、Mask遮罩提取及适用像素范围实时诊断。",
+  "targets": [
+    "canvas.html",
+    "smart-canvas.html"
+  ]
+}

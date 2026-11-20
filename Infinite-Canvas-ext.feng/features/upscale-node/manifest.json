@@ -1,0 +1,11 @@
+{
+  "name": "upscale-node",
+  "displayName": "图片放大节点",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "提供本地化图片超分辨率放大节点，支持 Real-ESRGAN/Real-CUGAN/Lanczos 高清重建、人脸修复、放大倍率选择与适用像素范围诊断。",
+  "targets": [
+    "canvas.html",
+    "smart-canvas.html"
+  ]
+}

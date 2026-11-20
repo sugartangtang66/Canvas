@@ -1,6 +1,6 @@
 /* ==========================================================================
    UI Cleaner & ComfyUI-style Cascading Right-Click Menu
-   (Pure Light Elegant Theme with Dark Mode Support)
+   (Pure Light Elegant Theme with Anti-jitter Safe Hover Bridge)
    ========================================================================== */
 
 /* 1. 首页控制台侧边栏净化：隐藏本地功能、在线生图、GPT对话，仅保留无限画布和素材库 */
@@ -106,7 +106,7 @@ nav > div[style*="height:1px"] {
     color: #334155;
     cursor: pointer;
     user-select: none;
-    transition: all 0.12s ease;
+    transition: background 0.12s ease, color 0.12s ease;
 }
 
 .comfy-cat-item:hover,
@@ -142,7 +142,7 @@ nav > div[style*="height:1px"] {
     position: absolute;
     top: -4px;
     left: 100%;
-    margin-left: 6px;
+    margin-left: 2px;
     width: 205px;
     background: rgba(255, 255, 255, 0.98);
     border: 1px solid #e2e8f0;
@@ -155,12 +155,30 @@ nav > div[style*="height:1px"] {
     gap: 2px;
 }
 
+/* 核心优化：防滑脱安全桥接层 (Invisible Safe Hover Bridge)
+ * 当鼠标从左侧分类斜向滑入右侧子菜单时，透明桥接层可确保 hover 不断链，彻底解决悬停消失选不中的问题 */
+.comfy-submenu-panel::before {
+    content: '';
+    position: absolute;
+    top: -12px;
+    bottom: -12px;
+    left: -20px;
+    width: 24px;
+    background: transparent;
+    pointer-events: auto;
+}
+
 /* 当屏幕右侧空间不足时向左侧展开 */
 .comfy-submenu-panel.flip-left {
     left: auto;
     right: 100%;
     margin-left: 0;
-    margin-right: 6px;
+    margin-right: 2px;
+}
+
+.comfy-submenu-panel.flip-left::before {
+    left: auto;
+    right: -20px;
 }
 
 .comfy-cat-item:hover > .comfy-submenu-panel,

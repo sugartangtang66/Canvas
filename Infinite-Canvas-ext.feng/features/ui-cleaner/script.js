@@ -1,6 +1,6 @@
 /*!
  * script.js — ComfyUI 风格多级级联收纳菜单与 UI 净化
- * (Infinite-Canvas-ext.feng)
+ * (Infinite-Canvas-ext.feng with Anti-jitter Safe Hover Logic)
  */
 (function () {
     'use strict';
@@ -55,7 +55,7 @@
         }
     ];
 
-    let cachedButtonsMap = new Map(); // 保持原始按钮引用的克隆备份
+    let cachedButtonsMap = new Map();
 
     /* 构建并组织 ComfyUI 风格的多级级联菜单 */
     function buildComfyMenu() {
@@ -79,7 +79,6 @@
         CATEGORIES.forEach(cat => { groups[cat.key] = []; });
         const others = [];
 
-        // 优先使用当前 menu 里的 buttons，若无则使用缓存
         const sourceButtons = buttons.length > 0 ? buttons : Array.from(cachedButtonsMap.values()).map(b => b.cloneNode(true));
 
         sourceButtons.forEach(btn => {
@@ -93,7 +92,6 @@
                 }
             }
             if (!matched) {
-                // 如果是新特性按钮优先归入精修增强或其它
                 if (text.includes('抠图') || text.includes('扩图') || text.includes('放大')) {
                     groups['enhancement'].push(btn);
                 } else {
@@ -109,7 +107,6 @@
         // 1. 顶部搜索框
         const searchWrap = document.createElement('div');
         searchWrap.className = 'comfy-menu-search-wrap';
-        searchWrap.style.position = 'relative';
 
         const searchIcon = document.createElement('span');
         searchIcon.className = 'comfy-menu-search-icon';
@@ -132,10 +129,54 @@
         categoriesContainer.style.flexDirection = 'column';
         categoriesContainer.style.gap = '2px';
 
-        // 3. 搜索结果面板容器（默认隐藏）
+        // 3. 搜索结果面板容器
         const searchResultsContainer = document.createElement('div');
         searchResultsContainer.className = 'comfy-search-results';
         searchResultsContainer.style.display = 'none';
+
+        // 辅助：给分类项挂载防手抖悬停控制
+        function attachSafeHover(catItem, subPanel) {
+            let hideTimer = null;
+
+            function show() {
+                if (hideTimer) {
+                    clearTimeout(hideTimer);
+                    hideTimer = null;
+                }
+                // 关闭其他已激活的分类项
+                categoriesContainer.querySelectorAll('.comfy-cat-item').forEach(el => {
+                    if (el !== catItem) el.classList.remove('active');
+                });
+                catItem.classList.add('active');
+
+                // 检测边界
+                const rect = catItem.getBoundingClientRect();
+                const subWidth = 215;
+                if (rect.right + subWidth > window.innerWidth) {
+                    subPanel.classList.add('flip-left');
+                } else {
+                    subPanel.classList.remove('flip-left');
+                }
+            }
+
+            function scheduleHide() {
+                if (hideTimer) clearTimeout(hideTimer);
+                hideTimer = setTimeout(function () {
+                    catItem.classList.remove('active');
+                    hideTimer = null;
+                }, 220); // 220ms 丝滑防滑脱缓冲
+            }
+
+            catItem.addEventListener('mouseenter', show);
+            catItem.addEventListener('mouseleave', scheduleHide);
+            subPanel.addEventListener('mouseenter', show);
+            subPanel.addEventListener('mouseleave', scheduleHide);
+
+            catItem.addEventListener('click', function (e) {
+                if (e.target.closest('button.menu-btn')) return;
+                show();
+            });
+        }
 
         // 挂载各分类及二级子菜单
         CATEGORIES.forEach(cat => {
@@ -154,13 +195,11 @@
             arrowSpan.className = 'comfy-cat-arrow';
             arrowSpan.textContent = '›';
 
-            // 二级子菜单浮层面板
             const subPanel = document.createElement('div');
             subPanel.className = 'comfy-submenu-panel';
 
             btnList.forEach(origBtn => {
                 const subBtn = origBtn.cloneNode(true);
-                // 确保点击事件透传
                 subBtn.onclick = function (e) {
                     e.stopPropagation();
                     closeComfyMenu();
@@ -179,21 +218,11 @@
             catItem.appendChild(arrowSpan);
             catItem.appendChild(subPanel);
 
-            // 悬停时检测视口边缘并智能避让
-            catItem.addEventListener('mouseenter', function () {
-                const rect = catItem.getBoundingClientRect();
-                const subWidth = 210;
-                if (rect.right + subWidth > window.innerWidth) {
-                    subPanel.classList.add('flip-left');
-                } else {
-                    subPanel.classList.remove('flip-left');
-                }
-            });
-
+            attachSafeHover(catItem, subPanel);
             categoriesContainer.appendChild(catItem);
         });
 
-        // 挂载其他未分类项（若有）
+        // 挂载其他未分类项
         if (others.length > 0) {
             const catItem = document.createElement('div');
             catItem.className = 'comfy-cat-item';
@@ -221,6 +250,7 @@
             catItem.appendChild(titleSpan);
             catItem.appendChild(arrowSpan);
             catItem.appendChild(subPanel);
+            attachSafeHover(catItem, subPanel);
             categoriesContainer.appendChild(catItem);
         }
 
@@ -262,7 +292,6 @@
             }
         });
 
-        // 回车默认触发第一个匹配项
         searchInput.addEventListener('keydown', function (e) {
             if (e.key === 'Enter') {
                 const firstBtn = searchResultsContainer.querySelector('button.menu-btn');
@@ -286,13 +315,13 @@
         if (menu) {
             menu.classList.remove('open');
             menu.style.display = 'none';
+            menu.querySelectorAll('.comfy-cat-item').forEach(el => el.classList.remove('active'));
         }
         if (typeof window.closeCreateMenu === 'function') {
             try { window.closeCreateMenu(); } catch (_) {}
         }
     }
 
-    // 监听原生 openCreateMenu 并自动重构
     function hookCreateMenu() {
         const origOpenCreateMenu = window.openCreateMenu;
         if (typeof origOpenCreateMenu === 'function') {
@@ -302,13 +331,12 @@
                     buildComfyMenu();
                     const menu = document.getElementById('createMenu');
                     if (menu) {
-                        // 确保菜单位置在视口内
                         const rect = menu.getBoundingClientRect();
                         if (rect.bottom > window.innerHeight - 20) {
                             menu.style.top = Math.max(10, window.innerHeight - rect.height - 20) + 'px';
                         }
-                        if (rect.right > window.innerWidth - 220) {
-                            menu.style.left = Math.max(10, window.innerWidth - 230) + 'px';
+                        if (rect.right > window.innerWidth - 225) {
+                            menu.style.left = Math.max(10, window.innerWidth - 235) + 'px';
                         }
                         const searchInp = menu.querySelector('.comfy-menu-search-input');
                         if (searchInp) {
@@ -324,7 +352,6 @@
             };
         }
 
-        // MutationObserver 监听 class 变化
         const menu = document.getElementById('createMenu');
         if (menu) {
             const observer = new MutationObserver(mutations => {
@@ -346,5 +373,5 @@
         hookCreateMenu();
     }
 
-    console.log('[FengFeatures] ComfyUI 风格多级级联收纳菜单 (Cascading Menu) 挂载就绪');
+    console.log('[FengFeatures] ComfyUI 风格多级收纳菜单 (含防抖安全悬停桥接) 挂载就绪');
 })();

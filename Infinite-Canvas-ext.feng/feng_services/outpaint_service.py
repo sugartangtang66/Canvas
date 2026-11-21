@@ -251,6 +251,27 @@ def _run_coroutine_sync(coro):
         return loop.run_until_complete(coro)
 
 
+def _calculate_closest_ratio(width: int, height: int) -> str:
+    """根据宽高计算最接近的标准比例字符串。"""
+    if width <= 0 or height <= 0:
+        return "1:1"
+    target_val = width / height
+    candidates = [
+        ("1:1", 1.0),
+        ("16:9", 16 / 9),
+        ("9:16", 9 / 16),
+        ("4:3", 4 / 3),
+        ("3:4", 3 / 4),
+        ("3:2", 3 / 2),
+        ("2:3", 2 / 3),
+        ("4:5", 4 / 5),
+        ("5:4", 5 / 4),
+        ("21:9", 21 / 9),
+    ]
+    best_ratio = min(candidates, key=lambda x: abs(x[1] - target_val))[0]
+    return best_ratio
+
+
 def call_ai_inpaint_model(
     padded_url: str,
     mask_url: str,
@@ -259,88 +280,149 @@ def call_ai_inpaint_model(
     prompt: str = "",
     provider_id: str = "",
     model: str = "",
+    orig_image_source: str = "",
+    top: int = 0,
+    bottom: int = 0,
+    left: int = 0,
+    right: int = 0,
 ) -> Tuple[Optional[str], Optional[str]]:
     """
-    通过 upstream 的 AI 生图 / 图像编辑通道调用扩散模型执行扩图重绘。
+    调用 AI 生图/扩图模型执行画面无缝扩展重绘。
+    优先通过本机 Accio Work 本地网关（扣账号积分）调用多模态大模型，回退 upstream 通道。
     返回: (生成的图片本地URL, 错误信息)
     """
+    # 1. 组装语义明确的引导词与变化约束
+    direction_desc = []
+    if top > 0:
+        direction_desc.append(f"向上扩展{top}px天空/背景延伸")
+    if bottom > 0:
+        direction_desc.append(f"向下扩展{bottom}px地面/环境延伸")
+    if left > 0:
+        direction_desc.append(f"向左扩展{left}px景深")
+    if right > 0:
+        direction_desc.append(f"向右扩展{right}px景深")
+
+    dir_str = "、".join(direction_desc) if direction_desc else "向四周自然外延"
+    user_prompt = (prompt or "").strip()
+    if user_prompt:
+        final_prompt = f"无缝自然智能扩图：{user_prompt}。{dir_str}，保持画面光影、色调与画风自然协调一致，高清超细腻真实摄影质感。"
+    else:
+        final_prompt = f"无缝自然智能扩图：{dir_str}，保持原图画面光影与自然环境一致，景深无缝延伸，超清真实画质。"
+
+    best_ratio = _calculate_closest_ratio(width, height)
+
+    # 2. 优先尝试 Accio Work 本地网关 (扣账号积分通道)
+    try:
+        from feng_services import accio_bridge_service as bridge
+        creds = bridge.resolve_gateway_credentials()
+        if creds.get("password"):
+            # 选用原图作为主参考图，或外延底图
+            primary_ref = orig_image_source or padded_url
+            must_keep = ["保持原图中核心人物主体、五官、姿态动作及主要物体完整无损，光影自然过渡"]
+            must_change = [f"{dir_str}，画面外扩区域与原背景无缝融合，消除边界线"]
+
+            async def _do_accio_bridge():
+                import httpx
+                res = await bridge.edit_or_outpaint_image(
+                    prompt=final_prompt,
+                    reference_images=[primary_ref],
+                    aspect_ratio=best_ratio,
+                    resolution="1K",
+                    must_keep=must_keep,
+                    must_change=must_change,
+                    model_code="auto",
+                )
+                if res.get("success") and res.get("url"):
+                    cdn_url = res["url"]
+                    # 下载保存至本地 output 目录
+                    stamp = int(time.time() * 1000)
+                    local_filename = f"online_outpaint_{stamp}.png"
+                    local_save_path = os.path.join(OUTPUT_DIR, local_filename)
+                    async with httpx.AsyncClient(timeout=60.0) as client:
+                        img_resp = await client.get(cdn_url)
+                        if img_resp.status_code == 200:
+                            with open(local_save_path, "wb") as f:
+                                f.write(img_resp.content)
+                            return f"/output/{local_filename}", None
+                        else:
+                            return cdn_url, None
+                return None, res.get("error") or "Accio 网关未返回有效图片"
+
+            ai_url, err = _run_coroutine_sync(_do_accio_bridge())
+            if ai_url:
+                return ai_url, None
+            # 如果 Accio 报错，记录错误信息并尝试回退
+            last_err = err
+    except Exception as e:
+        last_err = f"Accio 网关调用异常: {e}"
+
+    # 3. 回退尝试 upstream 模块
     try:
         import main as upstream
-    except Exception as e:
-        return None, f"加载主程序模块失败: {e}"
+    except Exception:
+        return None, last_err if "last_err" in locals() else "未检测到可用的 AI 生图服务通道"
 
-    # 1. 确定 Provider 与 Model
     try:
         provider = None
         if provider_id:
             provider = upstream.get_api_provider(provider_id)
         if not provider:
-            # 优先查找 runninghub 或已配置 key 的 provider
-            all_providers = getattr(upstream, "api_providers", [])
+            # 智能遍历：优先选取已启用且包含可用 image_models 的 provider（如 modelscope 等）
+            if hasattr(upstream, "load_api_providers"):
+                all_providers = upstream.load_api_providers()
+            elif isinstance(getattr(upstream, "api_providers", None), list):
+                all_providers = getattr(upstream, "api_providers")
+            else:
+                all_providers = []
+
             for p in all_providers:
-                if str(p.get("id") or "").lower() == "runninghub" and p.get("enabled") is not False:
+                if isinstance(p, dict) and p.get("enabled") is not False and len(p.get("image_models") or []) > 0:
                     provider = p
                     break
             if not provider:
                 provider = upstream.get_api_provider("")
-        
+
         target_provider_id = provider.get("id", "comfly")
         target_model = model or (provider.get("image_models") or [""])[0]
-    except Exception as e:
-        return None, f"解析 API Provider 异常: {e}"
+        size_str = f"{width}x{height}"
+        refs = [
+            {"url": padded_url, "name": "image", "role": "input"},
+            {"url": mask_url, "name": "mask", "role": "mask"},
+        ]
 
-    # 2. 准备提示词与尺寸
-    clean_prompt = (prompt or "").strip()
-    if not clean_prompt:
-        clean_prompt = "seamless outpainting expansion, extend background, ultra high resolution, highly detailed, photorealistic, cinematic lighting"
+        async def _do_upstream():
+            if hasattr(upstream, "OnlineImageRequest") and hasattr(upstream, "build_online_image_result"):
+                req = upstream.OnlineImageRequest(
+                    prompt=final_prompt,
+                    provider_id=target_provider_id,
+                    model=target_model,
+                    size=size_str,
+                    quality="high",
+                    n=1,
+                    reference_images=[upstream.AIReference(**r) for r in refs],
+                )
+                res = await upstream.build_online_image_result(req)
+                images = res.get("images") or []
+                if images:
+                    return images[0], None
+                return None, "模型未返回生成图片"
+            elif hasattr(upstream, "generate_ai_image"):
+                img_data, _ = await upstream.generate_ai_image(
+                    prompt=final_prompt,
+                    size=size_str,
+                    quality="high",
+                    model=target_model,
+                    reference_images=refs,
+                    provider_id=target_provider_id,
+                )
+                local_url = await upstream.save_ai_image_to_output(img_data, prefix="online_outpaint_")
+                return local_url or img_data, None
+            return None, "未找到可用生图接口"
 
-    size_str = f"{width}x{height}"
-
-    # 3. 构造参考图与 Mask
-    refs = [
-        {"url": padded_url, "name": "image", "role": "input"},
-        {"url": mask_url, "name": "mask", "role": "mask"},
-    ]
-
-    # 4. 执行模型生成调用
-    async def _do_generate():
-        if hasattr(upstream, "OnlineImageRequest") and hasattr(upstream, "build_online_image_result"):
-            req = upstream.OnlineImageRequest(
-                prompt=clean_prompt,
-                provider_id=target_provider_id,
-                model=target_model,
-                size=size_str,
-                quality="high",
-                n=1,
-                reference_images=[upstream.AIReference(**r) for r in refs],
-            )
-            res = await upstream.build_online_image_result(req)
-            images = res.get("images") or []
-            if images:
-                return images[0], None
-            return None, "模型未返回生成图片"
-        elif hasattr(upstream, "generate_ai_image"):
-            img_data, raw = await upstream.generate_ai_image(
-                prompt=clean_prompt,
-                size=size_str,
-                quality="high",
-                model=target_model,
-                reference_images=refs,
-                provider_id=target_provider_id,
-            )
-            local_url = await upstream.save_ai_image_to_output(img_data, prefix="online_outpaint_")
-            return local_url or img_data, None
-        else:
-            return None, "主程序未提供可用的生图接口"
-
-    try:
-        ai_url, err = _run_coroutine_sync(_do_generate())
+        ai_url, err = _run_coroutine_sync(_do_upstream())
         return ai_url, err
     except Exception as exc:
-        err_msg = str(exc)
-        if hasattr(exc, "detail"):
-            err_msg = str(getattr(exc, "detail"))
-        return None, f"AI 模型扩图调用失败: {err_msg}"
+        return None, f"AI 扩图模型调用失败: {exc}"
 
 
 def process_outpaint(
@@ -420,6 +502,11 @@ def process_outpaint(
             prompt=prompt,
             provider_id=provider_id,
             model=model,
+            orig_image_source=image_source,
+            top=top,
+            bottom=bottom,
+            left=left,
+            right=right,
         )
         if ai_img_url:
             result_url = ai_img_url

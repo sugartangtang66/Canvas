@@ -233,7 +233,11 @@
       node.selectedInputIdx = 0;
     }
     var currentImg = upstreams[node.selectedInputIdx] || null;
-    var activeModeInfo = OUTPAINT_MODES_INFO[node.outpaintMode] || OUTPAINT_MODES_INFO['ai_outpaint_model'];
+    var activeModeInfo = {
+      name: L('AI 智能扩图', 'AI Outpaint'),
+      tag: L('AI生图扩画', 'AI Gen'),
+      desc: L('调用 AI 多模态大模型，智能向外无缝补全背景与周边景深，保持光影与画风自然一致。', 'Seamlessly outpaint and extend background with AI multimodal model.')
+    };
 
     var html = '';
     html += '<div class="outpaint-node-container" style="display:flex; flex-direction:column; gap:8px; font-size:12px; color:var(--text, #f8fafc); min-width:320px; font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;">';
@@ -242,7 +246,7 @@
     html += '<div data-outpaint-toggle="desc" style="background:var(--soft, #1e293b); border:1px solid var(--line, #334155); border-radius:8px; padding:6px 10px; cursor:pointer; user-select:none; transition:all 0.15s ease;">';
     html += '  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">';
     html += '    <div style="display:flex; align-items:center; gap:6px; min-width:0; overflow:hidden;">';
-    html += '      <span style="font-size:11px; font-weight:700; color:var(--text, #f8fafc); white-space:nowrap;">🎨 ' + escapeHtmlSafe(L('扩图规范', 'Outpaint Specs')) + '</span>';
+    html += '      <span style="font-size:11px; font-weight:700; color:var(--text, #f8fafc); white-space:nowrap;">🎨 ' + escapeHtmlSafe(L('AI 智能扩图', 'AI Outpaint')) + '</span>';
     html += '      <span style="font-size:10px; background:var(--soft-2, #334155); color:var(--muted, #94a3b8); border:1px solid var(--line, #475569); padding:1px 6px; border-radius:12px; white-space:nowrap;">' + escapeHtmlSafe(activeModeInfo.tag) + '</span>';
     html += '    </div>';
     html += '    <div style="display:flex; align-items:center; gap:4px; font-size:11px; color:var(--muted, #94a3b8);">';
@@ -250,15 +254,14 @@
     html += '      <span style="font-size:10px; transition:transform 0.15s ease; transform:' + (node.descExpanded ? 'rotate(180deg)' : 'rotate(0deg)') + ';">▼</span>';
     html += '    </div>';
     html += '  </div>';
+    html += '</div>';
 
     if (node.descExpanded) {
-      html += '  <div style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--line, #334155); font-size:11px; line-height:1.5;">';
-      html += '    <div style="margin-bottom:4px;"><span style="color:var(--muted, #94a3b8);">' + escapeHtmlSafe(L('模式特性：', 'Mode Feature: ')) + '</span><span style="font-weight:600; color:var(--text, #f8fafc);">' + escapeHtmlSafe(activeModeInfo.name) + '</span></div>';
-      html += '    <div style="color:var(--muted, #94a3b8);">' + escapeHtmlSafe(activeModeInfo.desc) + '</div>';
-      html += '    <div style="margin-top:4px; color:var(--muted, #94a3b8); font-size:10.5px;">' + escapeHtmlSafe(L('提示：AI 智能扩图将自动外延底图、生成 Mask 并直接调用 AI 扩散生图模型补全自然场景。', 'Tip: AI Outpaint auto-generates padded canvas & mask, then runs model inpainting.')) + '</div>';
-      html += '  </div>';
+      html += '<div style="background:var(--card-solid, #0f172a); border:1px solid var(--line, #334155); border-radius:8px; padding:8px 10px; font-size:11px; line-height:1.5; color:var(--muted, #94a3b8);">';
+      html += '  <div>' + escapeHtmlSafe(activeModeInfo.desc) + '</div>';
+      html += '  <div style="margin-top:4px; font-size:10.5px; color:var(--muted, #64748b);">' + escapeHtmlSafe(L('提示：支持独立设置上下左右外扩像素，AI 将自动锁定原图主体并向外自然延伸。', 'Tip: Set top/bottom/left/right pixels; AI seamlessly extends scene while locking subject.')) + '</div>';
+      html += '</div>';
     }
-    html += '</div>';
 
     /* 2. 上游图片连入源 */
     html += '<div class="outpaint-input-section" style="background:var(--soft, #1e293b); border:1px solid var(--line, #334155); border-radius:8px; padding:8px;">';
@@ -295,41 +298,16 @@
 
     html += '</div>';
 
-    /* 3. 4 向像素调节与扩展配置表单 */
+    /* 3. 画面引导词与 4 向像素调节 */
     html += '<div style="display:flex; flex-direction:column; gap:6px; background:var(--soft, #1e293b); padding:8px 10px; border-radius:8px; border:1px solid var(--line, #334155);">';
 
-    // (1) 扩图模式选择
-    html += '  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">';
-    html += '    <span style="color:var(--muted, #94a3b8); font-size:11px;">' + escapeHtmlSafe(L('扩图模式：', 'Outpaint Mode: ')) + '</span>';
-    html += '    <select data-outpaint-control="outpaintMode" style="background:var(--card-solid, #0f172a); color:var(--text, #f8fafc); border:1px solid var(--line, #334155); border-radius:6px; padding:4px 8px; font-size:11px; outline:none; max-width:180px;">';
-    Object.keys(OUTPAINT_MODES_INFO).forEach(function (k) {
-      var item = OUTPAINT_MODES_INFO[k];
-      var sel = (node.outpaintMode === k) ? ' selected' : '';
-      html += '      <option value="' + escapeHtmlSafe(k) + '"' + sel + '>' + escapeHtmlSafe(item.name) + '</option>';
-    });
-    html += '    </select>';
+    // (1) 提示词输入框
+    html += '  <div style="display:flex; flex-direction:column; gap:4px;">';
+    html += '    <div style="display:flex; align-items:center; justify-content:space-between;">';
+    html += '      <span style="color:var(--text, #f8fafc); font-size:11px; font-weight:600;">✨ ' + escapeHtmlSafe(L('画面引导提示词 (可选)', 'Prompt Guide: ')) + '</span>';
+    html += '    </div>';
+    html += '    <textarea data-outpaint-control="prompt" placeholder="' + escapeHtmlSafe(L('选填：描述扩出区域（如：延伸绿植与公园跑道，光影一致）', 'Optional: Describe extension (e.g. extend park road, natural trees, cinematic lighting)')) + '" style="width:100%; height:44px; background:var(--card-solid, #0f172a); color:var(--text, #f8fafc); border:1px solid var(--line, #334155); border-radius:6px; padding:4px 6px; font-size:11px; line-height:1.4; resize:none; outline:none; font-family:inherit;">' + escapeHtmlSafe(node.prompt) + '</textarea>';
     html += '  </div>';
-
-    // (2) 提示词输入框（仅 AI 模型扩图展示）
-    if (node.outpaintMode === 'ai_outpaint_model') {
-      html += '  <div style="margin-top:2px; display:flex; flex-direction:column; gap:4px;">';
-      html += '    <div style="display:flex; align-items:center; justify-content:space-between;">';
-      html += '      <span style="color:var(--muted, #94a3b8); font-size:11px;">✨ ' + escapeHtmlSafe(L('画面引导提示词 (可选)：', 'Prompt Guide: ')) + '</span>';
-      html += '    </div>';
-      html += '    <textarea data-outpaint-control="prompt" placeholder="' + escapeHtmlSafe(L('选填：描述扩出区域的内容（如：延伸绿植与自然背景，光影一致）', 'Optional: Describe extension (e.g. extend park road, natural trees, cinematic lighting)')) + '" style="width:100%; height:44px; background:var(--card-solid, #0f172a); color:var(--text, #f8fafc); border:1px solid var(--line, #334155); border-radius:6px; padding:4px 6px; font-size:11px; line-height:1.4; resize:none; outline:none; font-family:inherit;">' + escapeHtmlSafe(node.prompt) + '</textarea>';
-      html += '  </div>';
-    }
-
-    // (3) 纯色填充色选择器（仅 solid 模式生效）
-    if (node.outpaintMode === 'solid') {
-      html += '  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">';
-      html += '    <span style="color:var(--muted, #94a3b8); font-size:11px;">' + escapeHtmlSafe(L('背景颜色：', 'Bg Color: ')) + '</span>';
-      html += '    <div style="display:flex; align-items:center; gap:6px;">';
-      html += '      <input type="color" data-outpaint-control="solidColor" value="' + escapeHtmlSafe(node.solidColor) + '" style="width:28px; height:24px; border:none; border-radius:4px; cursor:pointer; background:transparent;" />';
-      html += '      <input type="text" data-outpaint-control="solidColorText" value="' + escapeHtmlSafe(node.solidColor) + '" style="width:70px; background:var(--card-solid, #0f172a); color:var(--text, #f8fafc); border:1px solid var(--line, #334155); border-radius:4px; padding:2px 6px; font-size:11px; text-transform:uppercase; font-family:monospace;" />';
-      html += '    </div>';
-      html += '  </div>';
-    }
 
     // (4) 4 方向外扩像素输入（Top / Bottom / Left / Right）
     html += '  <div style="margin-top:4px; border-top:1px dashed var(--line, #334155); padding-top:6px;">';
@@ -434,25 +412,13 @@
       html += '</div>';
     }
 
-    /* 5. 扩图结果快捷操作（如下载底图/复制 Mask 路径） */
+    /* 5. 扩图结果快捷操作（下载扩图成品） */
     if (node.resultUrl) {
-      var isModelOutpaint = (node.outpaintMode === 'ai_outpaint_model');
-      var mainBtnLabel = isModelOutpaint ? L('下载 AI 扩图成品', 'Download AI Outpaint') : L('下载扩图底图', 'Download Padded');
       html += '<div style="display:flex; flex-direction:column; gap:4px; margin-top:2px;">';
       html += '  <div style="display:flex; gap:6px;">';
-      html += '    <a href="' + escapeHtmlSafe(node.resultUrl) + '" download="' + (isModelOutpaint ? 'outpaint_ai_result.png' : 'outpaint_padded.png') + '" style="flex:1; text-align:center; background:linear-gradient(135deg, #0284c7, #2563eb); color:#fff; border:none; border-radius:6px; padding:6px 8px; font-size:11px; font-weight:600; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px; box-shadow:0 1px 4px rgba(0,0,0,0.2);">';
-      html += '      📥 ' + escapeHtmlSafe(mainBtnLabel) + '</a>';
-      if (node.maskUrl) {
-        html += '    <a href="' + escapeHtmlSafe(node.maskUrl) + '" download="outpaint_mask.png" style="flex:1; text-align:center; background:var(--soft, #1e293b); color:var(--text, #f8fafc); border:1px solid var(--line, #334155); border-radius:6px; padding:6px 8px; font-size:11px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;">';
-        html += '      🎭 ' + escapeHtmlSafe(L('下载 Mask 掩膜', 'Download Mask')) + '</a>';
-      }
+      html += '    <a href="' + escapeHtmlSafe(node.resultUrl) + '" download="outpaint_result.png" style="flex:1; text-align:center; background:linear-gradient(135deg, #0284c7, #2563eb); color:#fff; border:none; border-radius:6px; padding:6px 8px; font-size:11px; font-weight:600; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px; box-shadow:0 1px 4px rgba(0,0,0,0.2);">';
+      html += '      📥 ' + escapeHtmlSafe(L('下载 AI 扩图成品', 'Download Outpaint Result')) + '</a>';
       html += '  </div>';
-      if (isModelOutpaint && node.basePaddedUrl && node.basePaddedUrl !== node.resultUrl) {
-        html += '  <div style="display:flex; gap:6px;">';
-        html += '    <a href="' + escapeHtmlSafe(node.basePaddedUrl) + '" download="outpaint_base_padded.png" style="flex:1; text-align:center; background:var(--card-solid, #0f172a); color:var(--muted, #94a3b8); border:1px dashed var(--line, #334155); border-radius:4px; padding:3px 6px; font-size:10px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:3px;">';
-        html += '      🖼 ' + escapeHtmlSafe(L('查看/下载垫底图', 'Base Padded Image')) + '</a>';
-        html += '  </div>';
-      }
       html += '</div>';
     }
 
@@ -487,16 +453,6 @@
       };
     });
 
-    // 模式变更
-    var selMode = container.querySelector('[data-outpaint-control="outpaintMode"]');
-    if (selMode) {
-      selMode.onchange = function () {
-        node.outpaintMode = selMode.value;
-        scheduleSaveSafe();
-        renderSafe();
-      };
-    }
-
     // 提示词输入
     var promptInp = container.querySelector('[data-outpaint-control="prompt"]');
     if (promptInp) {
@@ -507,24 +463,6 @@
       promptInp.onchange = function () {
         node.prompt = promptInp.value;
         scheduleSaveSafe();
-      };
-    }
-
-    // 纯色选择
-    var colPick = container.querySelector('[data-outpaint-control="solidColor"]');
-    var colText = container.querySelector('[data-outpaint-control="solidColorText"]');
-    if (colPick && colText) {
-      colPick.oninput = function () {
-        colText.value = colPick.value.toUpperCase();
-        node.solidColor = colPick.value;
-        scheduleSaveSafe();
-      };
-      colText.onchange = function () {
-        if (/^#[0-9A-Fa-f]{6}$/.test(colText.value)) {
-          colPick.value = colText.value;
-          node.solidColor = colText.value;
-          scheduleSaveSafe();
-        }
       };
     }
 

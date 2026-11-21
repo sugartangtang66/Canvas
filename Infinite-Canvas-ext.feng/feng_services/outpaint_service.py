@@ -14,7 +14,7 @@ import time
 import urllib.parse
 from typing import Any, Dict, List, Optional, Tuple
 
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image
 
 EXT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_DIR = os.path.abspath(os.path.join(EXT_DIR, "..", "Infinite-Canvas"))
@@ -183,13 +183,12 @@ def create_outpaint_padding(
     bottom: int = 0,
     left: int = 0,
     right: int = 0,
-    fill_mode: str = "ai_outpaint",
+    fill_mode: str = "ai_outpaint_model",
     solid_color: str = "#FFFFFF",
-    blur_radius: int = 25,
 ) -> Tuple[Image.Image, Image.Image]:
     """
-    根据上下左右指定像素扩展画布。
-    返回: (扩展后的画面图片, 对应的黑白 Mask 掩膜图片)
+    根据上下左右指定像素扩展画布（生成纯净扩展画布与专属黑白 Mask）。
+    返回: (扩展后的纯净底图, 对应的黑白 Mask 掩膜图片)
     Mask 规则: 原图区域为黑色(0)，新扩展的外延区域为白色(255)。
     """
     orig_w, orig_h = img.size
@@ -201,32 +200,19 @@ def create_outpaint_padding(
     target_w = orig_w + left + right
     target_h = orig_h + top + bottom
 
-    # 1. 创建基础画布
+    # 创建纯净画布（默认透明或纯白，严禁高斯模糊与镜像倒影）
     if fill_mode == "transparent":
         canvas = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
-    elif fill_mode == "solid":
-        bg_col = hex_to_rgba(solid_color)
-        canvas = Image.new("RGBA", (target_w, target_h), bg_col)
-    elif fill_mode == "edge_blur":
-        # 边缘高斯虚化：将原图拉伸铺满全画幅后进行重度模糊
-        bg_stretched = img.resize((target_w, target_h), resample=Image.Resampling.BILINEAR)
-        bg_blurred = bg_stretched.filter(ImageFilter.GaussianBlur(radius=max(10, blur_radius)))
-        canvas = bg_blurred.convert("RGBA")
-    elif fill_mode == "edge_replicate":
-        # 边缘镜像延展
-        canvas = ImageOps.pad(img, (target_w, target_h), centering=(left / max(1, left + right) if (left + right) > 0 else 0.5, top / max(1, top + bottom) if (top + bottom) > 0 else 0.5))
-        canvas = canvas.convert("RGBA")
     else:
-        # ai_outpaint 默认垫底：先以柔和边缘模糊底作为底层，配合 Mask
-        bg_stretched = img.resize((target_w, target_h), resample=Image.Resampling.BILINEAR)
-        canvas = bg_stretched.filter(ImageFilter.GaussianBlur(radius=15)).convert("RGBA")
+        bg_col = hex_to_rgba(solid_color) if solid_color else (255, 255, 255, 255)
+        canvas = Image.new("RGBA", (target_w, target_h), bg_col)
 
-    # 2. 将原图贴入指定位置 (left, top)
+    # 将原图贴入指定居中/偏移位置
     paste_x = left
     paste_y = top
     canvas.paste(img, (paste_x, paste_y), img if img.mode == "RGBA" else None)
 
-    # 3. 创建专属 Mask 掩膜（全白画布，原图区域填黑）
+    # 创建专属 Mask 掩膜（全白画布，原图区域填黑）
     mask = Image.new("L", (target_w, target_h), 255)
     orig_rect = Image.new("L", (orig_w, orig_h), 0)
     mask.paste(orig_rect, (paste_x, paste_y))
@@ -460,15 +446,14 @@ def process_outpaint(
         res_img = img
         mask_img = Image.new("L", (orig_w, orig_h), 0)
     else:
-        # 如果是模型生图，底图默认用高斯模糊或镜像作底层
-        effective_fill = "edge_blur" if should_call_model else fill_mode
+        # 纯净垫底生成（严禁高斯模糊与镜像倒影）
         res_img, mask_img = create_outpaint_padding(
             img=img,
             top=top,
             bottom=bottom,
             left=left,
             right=right,
-            fill_mode=effective_fill,
+            fill_mode="transparent" if fill_mode == "transparent" else "solid",
             solid_color=solid_color,
         )
         target_w, target_h = res_img.size
@@ -512,16 +497,22 @@ def process_outpaint(
             result_url = ai_img_url
         else:
             model_error = err_detail
+            # 模型调用失败时，清理刚才生成的临时底图文件，防止污染
+            try:
+                if os.path.exists(out_path):
+                    os.remove(out_path)
+            except Exception:
+                pass
 
     cost_ms = int((time.time() - t0) * 1000)
 
     if model_error:
-        # 模型失败时，明确标记失败，禁止将模糊底图伪装为结果
+        # 模型失败时，明确标记失败，url 为 None，严禁伪装为结果
         return {
             "success": False,
             "error": f"AI 生图模型扩图失败: {model_error}",
             "url": None,
-            "base_padded_url": base_padded_url,
+            "base_padded_url": None,
             "mask_url": mask_url,
             "original_size": [orig_w, orig_h],
             "target_size": [target_w, target_h],

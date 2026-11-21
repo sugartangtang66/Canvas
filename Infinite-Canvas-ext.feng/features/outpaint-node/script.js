@@ -699,17 +699,19 @@
             scheduleSaveSafe();
           }
         } else if (itemRes && !itemRes.success) {
-          console.warn('[OutpaintNode] 扩图警告/失败:', itemRes.error);
-          if (itemRes.url) {
-            node.resultUrl = itemRes.url;
-            node.basePaddedUrl = itemRes.base_padded_url || itemRes.url;
-            node.maskUrl = itemRes.mask_url || null;
-            scheduleSaveSafe();
-          }
+          var errStr = itemRes.error || L('AI 模型扩图调用失败', 'AI Outpaint failed');
+          console.warn('[OutpaintNode] 扩图失败:', errStr);
+          node.lastError = errStr;
+          try {
+            if (typeof showToast === 'function') {
+              showToast('❌ ' + errStr, 'error');
+            }
+          } catch (e) {}
         }
       })
       .catch(function (err) {
-        console.error('[OutpaintNode] 扩图失败:', err);
+        console.error('[OutpaintNode] 扩图网络异常:', err);
+        node.lastError = String(err && err.message ? err.message : err);
       })
       .finally(function () {
         completedCount++;

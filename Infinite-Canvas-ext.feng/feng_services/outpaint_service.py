@@ -516,11 +516,11 @@ def process_outpaint(
     cost_ms = int((time.time() - t0) * 1000)
 
     if model_error:
-        # 模型失败时，将垫底图和 Mask 返回作为兜底，同时给出明确警告
+        # 模型失败时，明确标记失败，禁止将模糊底图伪装为结果
         return {
             "success": False,
             "error": f"AI 生图模型扩图失败: {model_error}",
-            "url": base_padded_url,
+            "url": None,
             "base_padded_url": base_padded_url,
             "mask_url": mask_url,
             "original_size": [orig_w, orig_h],
@@ -529,7 +529,7 @@ def process_outpaint(
             "mode": fill_mode,
             "prompt": prompt,
             "cost_ms": cost_ms,
-            "status_text": f"模型调用失败，已生成底图与掩膜：{model_error}",
+            "status_text": f"AI 扩图模型生成失败：{model_error}",
         }
 
     status_prefix = "AI 模型扩图完成" if should_call_model else "扩图底图完成"

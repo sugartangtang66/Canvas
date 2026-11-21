@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import List, Optional
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from feng_services import upscale_service as service
 
@@ -29,9 +30,10 @@ async def list_models():
 
 @router.post("/process")
 async def process_upscale_api(request: UpscaleProcessRequest):
-    """提交本地图片超分放大任务（支持单图与多图批量）。"""
+    """提交本地图片超分放大任务（支持单图与多图批量，非阻塞线程池执行）。"""
     if request.image_urls and len(request.image_urls) > 0:
-        return service.process_upscale_batch(
+        return await run_in_threadpool(
+            service.process_upscale_batch,
             image_sources=request.image_urls,
             model_name=request.model_name,
             scale=request.scale or 2,
@@ -39,7 +41,8 @@ async def process_upscale_api(request: UpscaleProcessRequest):
             denoise_level=request.denoise_level or 1,
         )
 
-    return service.process_upscale(
+    return await run_in_threadpool(
+        service.process_upscale,
         image_source=request.image_url or "",
         model_name=request.model_name,
         scale=request.scale or 2,

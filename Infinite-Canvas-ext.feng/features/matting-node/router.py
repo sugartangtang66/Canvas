@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import List, Optional
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from feng_services import matting_service as service
 
@@ -31,9 +32,10 @@ async def list_models():
 
 @router.post("/process")
 async def process_matting_api(request: MattingProcessRequest):
-    """提交本地抠图任务（支持单图与多图批量）。"""
+    """提交本地抠图任务（支持单图与多图批量，非阻塞线程池执行）。"""
     if request.image_urls and len(request.image_urls) > 0:
-        return service.process_matting_batch(
+        return await run_in_threadpool(
+            service.process_matting_batch,
             image_sources=request.image_urls,
             model_name=request.model_name,
             output_mode=request.output_mode,
@@ -42,7 +44,8 @@ async def process_matting_api(request: MattingProcessRequest):
             erode_dilate=request.erode_dilate or 0,
         )
 
-    return service.process_matting(
+    return await run_in_threadpool(
+        service.process_matting,
         image_source=request.image_url or "",
         model_name=request.model_name,
         output_mode=request.output_mode,

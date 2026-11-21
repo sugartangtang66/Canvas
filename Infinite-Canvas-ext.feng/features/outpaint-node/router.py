@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import List, Optional
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from feng_services import outpaint_service as service
 
@@ -33,9 +34,10 @@ async def list_modes():
 
 @router.post("/process")
 async def process_outpaint_api(request: OutpaintProcessRequest):
-    """提交扩图任务（支持单图与多图批量）。"""
+    """提交扩图任务（支持单图与多图批量，非阻塞线程池执行）。"""
     if request.image_urls and len(request.image_urls) > 0:
-        return service.process_outpaint_batch(
+        return await run_in_threadpool(
+            service.process_outpaint_batch,
             image_sources=request.image_urls,
             top=request.top,
             bottom=request.bottom,
@@ -47,7 +49,8 @@ async def process_outpaint_api(request: OutpaintProcessRequest):
             generate_mask=True if request.generate_mask is not False else False,
         )
 
-    return service.process_outpaint(
+    return await run_in_threadpool(
+        service.process_outpaint,
         image_source=request.image_url or "",
         top=request.top,
         bottom=request.bottom,

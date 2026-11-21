@@ -364,6 +364,16 @@
 
     html += '</div>';
 
+    /* 3.5 错误告警提示条 */
+    if (node.lastError) {
+      html += '<div style="background:rgba(239, 68, 68, 0.12); border:1px solid rgba(239, 68, 68, 0.4); border-radius:6px; padding:6px 8px; color:#fca5a5; font-size:11px; line-height:1.4;">';
+      html += '  <div style="font-weight:600; display:flex; align-items:center; gap:4px; color:#ef4444;">';
+      html += '    <span>⚠️</span> ' + escapeHtmlSafe(L('扩图未成功', 'Outpaint Incomplete'));
+      html += '  </div>';
+      html += '  <div style="margin-top:2px; word-break:break-all; font-size:10.5px; opacity:0.9;">' + escapeHtmlSafe(node.lastError) + '</div>';
+      html += '</div>';
+    }
+
     /* 4. 运行按钮与多通道独立进度条 */
     var btnText = upstreams.length > 1
       ? L('🎨 一键批量扩图 (' + upstreams.length + '张)', 'Batch Outpaint (' + upstreams.length + ')')
@@ -702,6 +712,8 @@
           var errStr = itemRes.error || L('AI 模型扩图调用失败', 'AI Outpaint failed');
           console.warn('[OutpaintNode] 扩图失败:', errStr);
           node.lastError = errStr;
+          lane.status = 'error';
+          lane.text = L('调用失败', 'Failed');
           try {
             if (typeof showToast === 'function') {
               showToast('❌ ' + errStr, 'error');
@@ -711,7 +723,10 @@
       })
       .catch(function (err) {
         console.error('[OutpaintNode] 扩图网络异常:', err);
-        node.lastError = String(err && err.message ? err.message : err);
+        var netErr = String(err && err.message ? err.message : err);
+        node.lastError = netErr;
+        lane.status = 'error';
+        lane.text = L('网络异常', 'Network Err');
       })
       .finally(function () {
         completedCount++;

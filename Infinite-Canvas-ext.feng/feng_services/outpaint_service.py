@@ -26,12 +26,22 @@ def get_supported_fill_modes() -> List[Dict[str, Any]]:
     """获取支持的画面扩展模式。"""
     return [
         {
-            "id": "ai_outpaint",
-            "name": "AI 智能景深外延 (Outpainting)",
-            "tag": "推荐·AI外延",
-            "range": "支持自定义像素扩图与 Mask 掩膜生成",
-            "desc": "生成扩图底图与扩展区域专属黑白 Mask 掩膜，支持结合提示词由 AI 模型无缝补全背景与两侧景深。",
+            "id": "ai_outpaint_model",
+            "name": "AI 智能扩图 (模型生成推理)",
+            "tag": "推荐·AI生图",
+            "range": "支持自定义像素与 AI 模型无缝补全",
+            "desc": "生成扩图底图与专属掩膜后，直接调用 AI 生图/图像编辑模型进行无缝背景补全与景深重绘。",
             "requires_mask": True,
+            "requires_model": True,
+        },
+        {
+            "id": "ai_outpaint",
+            "name": "AI 扩图底图+掩膜 (仅生成 Mask)",
+            "tag": "辅助·底图Mask",
+            "range": "支持自定义像素扩图与 Mask 掩膜生成",
+            "desc": "生成扩图底图与扩展区域专属黑白 Mask 掩膜，供后续连接 ComfyUI、Inpaint 节点或本地工作流。",
+            "requires_mask": True,
+            "requires_model": False,
         },
         {
             "id": "transparent",
@@ -224,16 +234,128 @@ def create_outpaint_padding(
     return canvas, mask
 
 
+def _run_coroutine_sync(coro):
+    """在同步环境中安全执行异步协程。"""
+    import asyncio
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+
+    if loop.is_running():
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(lambda: asyncio.run(coro)).result()
+    else:
+        return loop.run_until_complete(coro)
+
+
+def call_ai_inpaint_model(
+    padded_url: str,
+    mask_url: str,
+    width: int,
+    height: int,
+    prompt: str = "",
+    provider_id: str = "",
+    model: str = "",
+) -> Tuple[Optional[str], Optional[str]]:
+    """
+    通过 upstream 的 AI 生图 / 图像编辑通道调用扩散模型执行扩图重绘。
+    返回: (生成的图片本地URL, 错误信息)
+    """
+    try:
+        import main as upstream
+    except Exception as e:
+        return None, f"加载主程序模块失败: {e}"
+
+    # 1. 确定 Provider 与 Model
+    try:
+        provider = None
+        if provider_id:
+            provider = upstream.get_api_provider(provider_id)
+        if not provider:
+            # 优先查找 runninghub 或已配置 key 的 provider
+            all_providers = getattr(upstream, "api_providers", [])
+            for p in all_providers:
+                if str(p.get("id") or "").lower() == "runninghub" and p.get("enabled") is not False:
+                    provider = p
+                    break
+            if not provider:
+                provider = upstream.get_api_provider("")
+        
+        target_provider_id = provider.get("id", "comfly")
+        target_model = model or (provider.get("image_models") or [""])[0]
+    except Exception as e:
+        return None, f"解析 API Provider 异常: {e}"
+
+    # 2. 准备提示词与尺寸
+    clean_prompt = (prompt or "").strip()
+    if not clean_prompt:
+        clean_prompt = "seamless outpainting expansion, extend background, ultra high resolution, highly detailed, photorealistic, cinematic lighting"
+
+    size_str = f"{width}x{height}"
+
+    # 3. 构造参考图与 Mask
+    refs = [
+        {"url": padded_url, "name": "image", "role": "input"},
+        {"url": mask_url, "name": "mask", "role": "mask"},
+    ]
+
+    # 4. 执行模型生成调用
+    async def _do_generate():
+        if hasattr(upstream, "OnlineImageRequest") and hasattr(upstream, "build_online_image_result"):
+            req = upstream.OnlineImageRequest(
+                prompt=clean_prompt,
+                provider_id=target_provider_id,
+                model=target_model,
+                size=size_str,
+                quality="high",
+                n=1,
+                reference_images=[upstream.AIReference(**r) for r in refs],
+            )
+            res = await upstream.build_online_image_result(req)
+            images = res.get("images") or []
+            if images:
+                return images[0], None
+            return None, "模型未返回生成图片"
+        elif hasattr(upstream, "generate_ai_image"):
+            img_data, raw = await upstream.generate_ai_image(
+                prompt=clean_prompt,
+                size=size_str,
+                quality="high",
+                model=target_model,
+                reference_images=refs,
+                provider_id=target_provider_id,
+            )
+            local_url = await upstream.save_ai_image_to_output(img_data, prefix="online_outpaint_")
+            return local_url or img_data, None
+        else:
+            return None, "主程序未提供可用的生图接口"
+
+    try:
+        ai_url, err = _run_coroutine_sync(_do_generate())
+        return ai_url, err
+    except Exception as exc:
+        err_msg = str(exc)
+        if hasattr(exc, "detail"):
+            err_msg = str(getattr(exc, "detail"))
+        return None, f"AI 模型扩图调用失败: {err_msg}"
+
+
 def process_outpaint(
     image_source: str,
     top: int = 0,
     bottom: int = 0,
     left: int = 0,
     right: int = 0,
-    fill_mode: str = "ai_outpaint",
+    fill_mode: str = "ai_outpaint_model",
     solid_color: str = "#FFFFFF",
     prompt: str = "",
     generate_mask: bool = True,
+    run_model: bool = False,
+    provider_id: str = "",
+    model: str = "",
 ) -> Dict[str, Any]:
     """执行单个扩图任务并持久化至 output 目录。"""
     t0 = time.time()
@@ -247,45 +369,87 @@ def process_outpaint(
     left = max(0, int(left))
     right = max(0, int(right))
 
+    # 判断是否需要调用 AI 生图模型推理
+    should_call_model = (fill_mode == "ai_outpaint_model" or run_model is True)
+
     # 如果所有方向外扩都是 0，直接返回原图
     if top == 0 and bottom == 0 and left == 0 and right == 0:
         target_w, target_h = orig_w, orig_h
         res_img = img
         mask_img = Image.new("L", (orig_w, orig_h), 0)
     else:
+        # 如果是模型生图，底图默认用高斯模糊或镜像作底层
+        effective_fill = "edge_blur" if should_call_model else fill_mode
         res_img, mask_img = create_outpaint_padding(
             img=img,
             top=top,
             bottom=bottom,
             left=left,
             right=right,
-            fill_mode=fill_mode,
+            fill_mode=effective_fill,
             solid_color=solid_color,
         )
         target_w, target_h = res_img.size
 
-    # 保存扩图结果文件
+    # 保存扩图底图文件
     stamp = int(time.time() * 1000)
     hash_str = hashlib.md5(f"{image_source}_{top}_{bottom}_{left}_{right}_{fill_mode}_{stamp}".encode()).hexdigest()[:8]
     ext = "png"
-    out_name = f"outpaint_{hash_str}_{stamp}.{ext}"
+    out_name = f"outpaint_padded_{hash_str}_{stamp}.{ext}"
     out_path = os.path.join(OUTPUT_DIR, out_name)
 
     res_img.save(out_path, format="PNG")
     result_url = f"/output/{out_name}"
+    base_padded_url = result_url
 
     mask_url = None
-    if generate_mask:
+    if generate_mask or should_call_model:
         mask_name = f"outpaint_mask_{hash_str}_{stamp}.png"
         mask_path = os.path.join(OUTPUT_DIR, mask_name)
         mask_img.save(mask_path, format="PNG")
         mask_url = f"/output/{mask_name}"
 
+    model_error = None
+    if should_call_model and (top > 0 or bottom > 0 or left > 0 or right > 0):
+        # 调用 AI 扩散模型进行扩图重绘
+        ai_img_url, err_detail = call_ai_inpaint_model(
+            padded_url=result_url,
+            mask_url=mask_url or "",
+            width=target_w,
+            height=target_h,
+            prompt=prompt,
+            provider_id=provider_id,
+            model=model,
+        )
+        if ai_img_url:
+            result_url = ai_img_url
+        else:
+            model_error = err_detail
+
     cost_ms = int((time.time() - t0) * 1000)
 
+    if model_error:
+        # 模型失败时，将垫底图和 Mask 返回作为兜底，同时给出明确警告
+        return {
+            "success": False,
+            "error": f"AI 生图模型扩图失败: {model_error}",
+            "url": base_padded_url,
+            "base_padded_url": base_padded_url,
+            "mask_url": mask_url,
+            "original_size": [orig_w, orig_h],
+            "target_size": [target_w, target_h],
+            "expanded_px": {"top": top, "bottom": bottom, "left": left, "right": right},
+            "mode": fill_mode,
+            "prompt": prompt,
+            "cost_ms": cost_ms,
+            "status_text": f"模型调用失败，已生成底图与掩膜：{model_error}",
+        }
+
+    status_prefix = "AI 模型扩图完成" if should_call_model else "扩图底图完成"
     return {
         "success": True,
         "url": result_url,
+        "base_padded_url": base_padded_url,
         "mask_url": mask_url,
         "original_size": [orig_w, orig_h],
         "target_size": [target_w, target_h],
@@ -298,7 +462,7 @@ def process_outpaint(
         "mode": fill_mode,
         "prompt": prompt,
         "cost_ms": cost_ms,
-        "status_text": f"扩图完成：{orig_w}×{orig_h} ➔ {target_w}×{target_h} (上+{top} 下+{bottom} 左+{left} 右+{right})",
+        "status_text": f"{status_prefix}：{orig_w}×{orig_h} ➔ {target_w}×{target_h} (上+{top} 下+{bottom} 左+{left} 右+{right})",
     }
 
 
@@ -308,10 +472,13 @@ def process_outpaint_batch(
     bottom: int = 0,
     left: int = 0,
     right: int = 0,
-    fill_mode: str = "ai_outpaint",
+    fill_mode: str = "ai_outpaint_model",
     solid_color: str = "#FFFFFF",
     prompt: str = "",
     generate_mask: bool = True,
+    run_model: bool = False,
+    provider_id: str = "",
+    model: str = "",
 ) -> Dict[str, Any]:
     """批量执行扩图任务。"""
     t0 = time.time()
@@ -331,11 +498,14 @@ def process_outpaint_batch(
             solid_color=solid_color,
             prompt=prompt,
             generate_mask=generate_mask,
+            run_model=run_model,
+            provider_id=provider_id,
+            model=model,
         )
         if res.get("success"):
             results.append(res)
         else:
-            errors.append({"source": src, "error": res.get("error", "未知错误")})
+            errors.append({"source": src, "error": res.get("error", "未知错误"), "res": res})
 
     total_cost = int((time.time() - t0) * 1000)
     urls = [r["url"] for r in results if "url" in r]

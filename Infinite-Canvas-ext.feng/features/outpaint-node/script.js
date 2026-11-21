@@ -59,10 +59,15 @@
 
   /* 扩图模式说明字典 */
   var OUTPAINT_MODES_INFO = {
+    'ai_outpaint_model': {
+      name: L('AI 智能扩图 (模型生成推理)', 'AI Outpaint (Model Generation)'),
+      tag: L('推荐·AI生图', 'Rec·AI Gen'),
+      desc: L('自动生成外延底图与专属掩膜后，直接调用 AI 扩散/生图模型无缝补全背景与周边场景景深。', 'Auto-generates padded base & mask, then calls AI image model to seamlessly extend scene.')
+    },
     'ai_outpaint': {
-      name: L('AI 智能景深外延 (底图+黑白Mask)', 'AI Outpaint (Base + Mask)'),
-      tag: L('推荐·AI外延', 'Rec·AI Outpaint'),
-      desc: L('生成四周平滑扩展的垫底图与专属黑白 Mask 掩膜，原图置黑 (0)，扩出区域置白 (255)，供 AI 重绘补全。', 'Generates padded canvas and matching B&W mask for AI inpainting/outpainting.')
+      name: L('AI 扩图底图+掩膜 (仅生成 Mask)', 'AI Base + Mask (No Model)'),
+      tag: L('辅助·底图Mask', 'Base+Mask'),
+      desc: L('生成四周平滑扩展的垫底图与专属黑白 Mask 掩膜，原图置黑 (0)，扩出区域置白 (255)，供下游 Inpaint/ComfyUI 节点连接。', 'Generates padded canvas and matching B&W mask for downstream inpainting/ComfyUI nodes.')
     },
     'transparent': {
       name: L('透明留白背景 (PNG RGBA)', 'Transparent (PNG RGBA)'),
@@ -210,12 +215,13 @@
 
   /* 渲染 Outpaint 节点 UI */
   function renderOutpaintBody(node, container) {
-    node.outpaintMode = node.outpaintMode || 'ai_outpaint';
+    node.outpaintMode = node.outpaintMode || 'ai_outpaint_model';
     node.padTop = node.padTop != null ? parseInt(node.padTop, 10) : 100;
     node.padBottom = node.padBottom != null ? parseInt(node.padBottom, 10) : 100;
     node.padLeft = node.padLeft != null ? parseInt(node.padLeft, 10) : 100;
     node.padRight = node.padRight != null ? parseInt(node.padRight, 10) : 100;
     node.solidColor = node.solidColor || '#FFFFFF';
+    node.prompt = node.prompt != null ? node.prompt : '';
     node.concurrency = node.concurrency || 2;
     node.selectedInputIdx = node.selectedInputIdx || 0;
     node.descExpanded = !!node.descExpanded;
@@ -227,7 +233,7 @@
       node.selectedInputIdx = 0;
     }
     var currentImg = upstreams[node.selectedInputIdx] || null;
-    var activeModeInfo = OUTPAINT_MODES_INFO[node.outpaintMode] || OUTPAINT_MODES_INFO['ai_outpaint'];
+    var activeModeInfo = OUTPAINT_MODES_INFO[node.outpaintMode] || OUTPAINT_MODES_INFO['ai_outpaint_model'];
 
     var html = '';
     html += '<div class="outpaint-node-container" style="display:flex; flex-direction:column; gap:8px; font-size:12px; color:var(--text, #f8fafc); min-width:320px; font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;">';
@@ -249,7 +255,7 @@
       html += '  <div style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--line, #334155); font-size:11px; line-height:1.5;">';
       html += '    <div style="margin-bottom:4px;"><span style="color:var(--muted, #94a3b8);">' + escapeHtmlSafe(L('模式特性：', 'Mode Feature: ')) + '</span><span style="font-weight:600; color:var(--text, #f8fafc);">' + escapeHtmlSafe(activeModeInfo.name) + '</span></div>';
       html += '    <div style="color:var(--muted, #94a3b8);">' + escapeHtmlSafe(activeModeInfo.desc) + '</div>';
-      html += '    <div style="margin-top:4px; color:var(--muted, #94a3b8); font-size:10.5px;">' + escapeHtmlSafe(L('提示：AI 扩图模式将自动生成扩展后的垫底图与同尺寸黑白掩膜 (Mask)，无缝支持 ComfyUI / Inpaint 节点。', 'Tip: AI Outpaint auto-generates padded canvas & B&W mask.')) + '</div>';
+      html += '    <div style="margin-top:4px; color:var(--muted, #94a3b8); font-size:10.5px;">' + escapeHtmlSafe(L('提示：AI 智能扩图将自动外延底图、生成 Mask 并直接调用 AI 扩散生图模型补全自然场景。', 'Tip: AI Outpaint auto-generates padded canvas & mask, then runs model inpainting.')) + '</div>';
       html += '  </div>';
     }
     html += '</div>';
@@ -304,7 +310,17 @@
     html += '    </select>';
     html += '  </div>';
 
-    // (2) 纯色填充色选择器（仅 solid 模式生效）
+    // (2) 提示词输入框（仅 AI 模型扩图展示）
+    if (node.outpaintMode === 'ai_outpaint_model') {
+      html += '  <div style="margin-top:2px; display:flex; flex-direction:column; gap:4px;">';
+      html += '    <div style="display:flex; align-items:center; justify-content:space-between;">';
+      html += '      <span style="color:var(--muted, #94a3b8); font-size:11px;">✨ ' + escapeHtmlSafe(L('画面引导提示词 (可选)：', 'Prompt Guide: ')) + '</span>';
+      html += '    </div>';
+      html += '    <textarea data-outpaint-control="prompt" placeholder="' + escapeHtmlSafe(L('选填：描述扩出区域的内容（如：延伸绿植与自然背景，光影一致）', 'Optional: Describe extension (e.g. extend park road, natural trees, cinematic lighting)')) + '" style="width:100%; height:44px; background:var(--card-solid, #0f172a); color:var(--text, #f8fafc); border:1px solid var(--line, #334155); border-radius:6px; padding:4px 6px; font-size:11px; line-height:1.4; resize:none; outline:none; font-family:inherit;">' + escapeHtmlSafe(node.prompt) + '</textarea>';
+      html += '  </div>';
+    }
+
+    // (3) 纯色填充色选择器（仅 solid 模式生效）
     if (node.outpaintMode === 'solid') {
       html += '  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">';
       html += '    <span style="color:var(--muted, #94a3b8); font-size:11px;">' + escapeHtmlSafe(L('背景颜色：', 'Bg Color: ')) + '</span>';
@@ -315,7 +331,7 @@
       html += '  </div>';
     }
 
-    // (3) 4 方向外扩像素输入（Top / Bottom / Left / Right）
+    // (4) 4 方向外扩像素输入（Top / Bottom / Left / Right）
     html += '  <div style="margin-top:4px; border-top:1px dashed var(--line, #334155); padding-top:6px;">';
     html += '    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;">';
     html += '      <span style="font-size:11px; font-weight:600; color:var(--text, #f8fafc);">📐 ' + escapeHtmlSafe(L('四向外扩像素 (px)', 'Padding Pixels (px)')) + '</span>';
@@ -346,7 +362,7 @@
     html += '    </div>';
     html += '  </div>';
 
-    // (4) 快捷比例转换与锚点预设
+    // (5) 快捷比例转换与锚点预设
     html += '  <div style="display:flex; align-items:center; justify-content:space-between; margin-top:2px;">';
     html += '    <span style="color:var(--muted, #94a3b8); font-size:10.5px;">' + escapeHtmlSafe(L('快捷画幅比例：', 'Aspect Preset: ')) + '</span>';
     html += '    <div style="display:flex; gap:3px;">';
@@ -357,7 +373,7 @@
     html += '    </div>';
     html += '  </div>';
 
-    // (5) 并发数设置
+    // (6) 并发数设置
     html += '  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-top:2px;">';
     html += '    <span style="color:var(--muted, #94a3b8); font-size:11px;">' + escapeHtmlSafe(L('并发处理通道：', 'Concurrency: ')) + '</span>';
     html += '    <select data-outpaint-control="concurrency" style="background:var(--card-solid, #0f172a); color:var(--text, #f8fafc); border:1px solid var(--line, #334155); border-radius:6px; padding:3px 8px; font-size:11px; outline:none;">';
@@ -420,12 +436,22 @@
 
     /* 5. 扩图结果快捷操作（如下载底图/复制 Mask 路径） */
     if (node.resultUrl) {
-      html += '<div style="display:flex; gap:6px; margin-top:2px;">';
-      html += '  <a href="' + escapeHtmlSafe(node.resultUrl) + '" download="outpaint_padded.png" style="flex:1; text-align:center; background:var(--soft, #1e293b); color:var(--text, #f8fafc); border:1px solid var(--line, #334155); border-radius:6px; padding:5px 8px; font-size:11px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;">';
-      html += '    📥 ' + escapeHtmlSafe(L('下载扩图底图', 'Download Padded')) + '</a>';
+      var isModelOutpaint = (node.outpaintMode === 'ai_outpaint_model');
+      var mainBtnLabel = isModelOutpaint ? L('下载 AI 扩图成品', 'Download AI Outpaint') : L('下载扩图底图', 'Download Padded');
+      html += '<div style="display:flex; flex-direction:column; gap:4px; margin-top:2px;">';
+      html += '  <div style="display:flex; gap:6px;">';
+      html += '    <a href="' + escapeHtmlSafe(node.resultUrl) + '" download="' + (isModelOutpaint ? 'outpaint_ai_result.png' : 'outpaint_padded.png') + '" style="flex:1; text-align:center; background:linear-gradient(135deg, #0284c7, #2563eb); color:#fff; border:none; border-radius:6px; padding:6px 8px; font-size:11px; font-weight:600; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px; box-shadow:0 1px 4px rgba(0,0,0,0.2);">';
+      html += '      📥 ' + escapeHtmlSafe(mainBtnLabel) + '</a>';
       if (node.maskUrl) {
-        html += '  <a href="' + escapeHtmlSafe(node.maskUrl) + '" download="outpaint_mask.png" style="flex:1; text-align:center; background:var(--soft, #1e293b); color:var(--text, #f8fafc); border:1px solid var(--line, #334155); border-radius:6px; padding:5px 8px; font-size:11px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;">';
-        html += '    🎭 ' + escapeHtmlSafe(L('下载 Mask 掩膜', 'Download Mask')) + '</a>';
+        html += '    <a href="' + escapeHtmlSafe(node.maskUrl) + '" download="outpaint_mask.png" style="flex:1; text-align:center; background:var(--soft, #1e293b); color:var(--text, #f8fafc); border:1px solid var(--line, #334155); border-radius:6px; padding:6px 8px; font-size:11px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;">';
+        html += '      🎭 ' + escapeHtmlSafe(L('下载 Mask 掩膜', 'Download Mask')) + '</a>';
+      }
+      html += '  </div>';
+      if (isModelOutpaint && node.basePaddedUrl && node.basePaddedUrl !== node.resultUrl) {
+        html += '  <div style="display:flex; gap:6px;">';
+        html += '    <a href="' + escapeHtmlSafe(node.basePaddedUrl) + '" download="outpaint_base_padded.png" style="flex:1; text-align:center; background:var(--card-solid, #0f172a); color:var(--muted, #94a3b8); border:1px dashed var(--line, #334155); border-radius:4px; padding:3px 6px; font-size:10px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:3px;">';
+        html += '      🖼 ' + escapeHtmlSafe(L('查看/下载垫底图', 'Base Padded Image')) + '</a>';
+        html += '  </div>';
       }
       html += '</div>';
     }
@@ -468,6 +494,19 @@
         node.outpaintMode = selMode.value;
         scheduleSaveSafe();
         renderSafe();
+      };
+    }
+
+    // 提示词输入
+    var promptInp = container.querySelector('[data-outpaint-control="prompt"]');
+    if (promptInp) {
+      promptInp.oninput = function () {
+        node.prompt = promptInp.value;
+        scheduleSaveSafe();
+      };
+      promptInp.onchange = function () {
+        node.prompt = promptInp.value;
+        scheduleSaveSafe();
       };
     }
 
@@ -680,12 +719,14 @@
 
       var payload = {
         image_url: currentTask.url,
-        fill_mode: node.outpaintMode || 'ai_outpaint',
+        fill_mode: node.outpaintMode || 'ai_outpaint_model',
         top: node.padTop || 0,
         bottom: node.padBottom || 0,
         left: node.padLeft || 0,
         right: node.padRight || 0,
-        solid_color: node.solidColor || '#FFFFFF'
+        solid_color: node.solidColor || '#FFFFFF',
+        prompt: node.prompt || '',
+        run_model: (node.outpaintMode === 'ai_outpaint_model')
       };
 
       fetch('/api/ext/outpaint/process', {
@@ -698,6 +739,7 @@
         var itemRes = (resData && resData.data) ? resData.data : resData;
         if (itemRes && itemRes.success) {
           node.resultUrl = itemRes.url;
+          node.basePaddedUrl = itemRes.base_padded_url || itemRes.url;
           node.maskUrl = itemRes.mask_url || null;
 
           if (!Array.isArray(node.resultUrls)) node.resultUrls = [];
@@ -709,12 +751,21 @@
             var tw = (itemRes.target_size && itemRes.target_size[0]) || itemRes.target_width || '';
             var th = (itemRes.target_size && itemRes.target_size[1]) || itemRes.target_height || '';
             var sizeStr = (tw && th) ? ' (' + tw + '×' + th + ')' : '';
+            var tagLabel = (node.outpaintMode === 'ai_outpaint_model') ? L('AI 模型扩图: +', 'AI Outpaint: +') : L('扩图底图: +', 'Base Outpaint: +');
             appendSingleImageToOutput(
               outputNode,
               itemRes.url,
               (currentTask.item.title || 'Image') + ' (Outpaint' + sizeStr + ')',
-              L('AI 智能扩图: +', 'AI Outpaint: +') + (node.padTop || 0) + 'T,+' + (node.padBottom || 0) + 'B,+' + (node.padLeft || 0) + 'L,+' + (node.padRight || 0) + 'R'
+              tagLabel + (node.padTop || 0) + 'T,+' + (node.padBottom || 0) + 'B,+' + (node.padLeft || 0) + 'L,+' + (node.padRight || 0) + 'R'
             );
+            scheduleSaveSafe();
+          }
+        } else if (itemRes && !itemRes.success) {
+          console.warn('[OutpaintNode] 扩图警告/失败:', itemRes.error);
+          if (itemRes.url) {
+            node.resultUrl = itemRes.url;
+            node.basePaddedUrl = itemRes.base_padded_url || itemRes.url;
+            node.maskUrl = itemRes.mask_url || null;
             scheduleSaveSafe();
           }
         }

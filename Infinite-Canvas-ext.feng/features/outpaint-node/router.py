@@ -18,10 +18,13 @@ class OutpaintProcessRequest(BaseModel):
     bottom: int = Field(0, description="下方外扩像素数 (>= 0)")
     left: int = Field(0, description="左侧外扩像素数 (>= 0)")
     right: int = Field(0, description="右侧外扩像素数 (>= 0)")
-    fill_mode: str = Field("ai_outpaint", description="填充扩展模式：ai_outpaint / transparent / solid / edge_blur / edge_replicate")
+    fill_mode: str = Field("ai_outpaint_model", description="填充扩展模式：ai_outpaint_model / ai_outpaint / transparent / solid / edge_blur / edge_replicate")
     solid_color: Optional[str] = Field("#FFFFFF", description="纯色垫充颜色 Hex 码")
     prompt: Optional[str] = Field("", description="AI 外延提示词")
     generate_mask: Optional[bool] = Field(True, description="是否同时生成黑白 Mask 掩膜")
+    run_model: Optional[bool] = Field(False, description="是否调用 AI 生图模型进行重绘推理")
+    provider_id: Optional[str] = Field("", description="指定的生图 API Provider ID")
+    model: Optional[str] = Field("", description="指定的生图模型名称")
 
 
 @router.get("/modes")
@@ -47,6 +50,9 @@ async def process_outpaint_api(request: OutpaintProcessRequest):
             solid_color=request.solid_color or "#FFFFFF",
             prompt=request.prompt or "",
             generate_mask=True if request.generate_mask is not False else False,
+            run_model=bool(request.run_model),
+            provider_id=request.provider_id or "",
+            model=request.model or "",
         )
 
     return await run_in_threadpool(
@@ -60,4 +66,7 @@ async def process_outpaint_api(request: OutpaintProcessRequest):
         solid_color=request.solid_color or "#FFFFFF",
         prompt=request.prompt or "",
         generate_mask=True if request.generate_mask is not False else False,
+        run_model=bool(request.run_model),
+        provider_id=request.provider_id or "",
+        model=request.model or "",
     )

@@ -1,0 +1,11 @@
+{
+  "name": "accio-bridge",
+  "displayName": "Accio Work 网关桥接服务",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "提供将本机 Accio Work 桌面端网关封装为标准 RESTful API 的中转桥接服务，支持外部独立软件/网站直接调用并消耗 Accio 账号积分进行生图与扩图。",
+  "targets": [
+    "canvas.html",
+    "smart-canvas.html"
+  ]
+}

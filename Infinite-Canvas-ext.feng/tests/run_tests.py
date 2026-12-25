@@ -75,6 +75,12 @@ def _iter_cases(suite):
             yield item
 
 
+def _status(ok, skipped, todo):
+    if not ok:
+        return 'FAIL'
+    return '有已知失败' if todo else ('有跳过' if skipped else 'PASS')
+
+
 def _run_js(files, verbose):
     from support.node import run_node_tests
 
@@ -82,21 +88,35 @@ def _run_js(files, verbose):
         process = run_node_tests(files)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
         print("Node 运行失败：", exc)
-        return False, 0, 0
+        return False, 0, 0, 0, 0
     stats = {k: int(v) for k, v in re.findall(
         r"^# (tests|pass|fail|skipped|cancelled|todo) (\d+)$", process.stdout, re.M
     )}
     count = stats.get("tests", 0)
-    skipped = stats.get("skipped", 0) + stats.get("todo", 0)
-    ok = (process.returncode == 0 and count > 0 and stats.get("pass", 0) + skipped == count)
+    skipped = stats.get("skipped", 0)
+    todo = stats.get("todo", 0)
+    passed = stats.get("pass", 0)
+    ok = (process.returncode == 0 and count > 0 and passed + skipped + todo == count)
     if verbose or not ok:
         print(process.stdout)
+    elif todo:
+        for line in process.stdout.splitlines():
+            if '# TODO' in line:
+                print(line)
     if process.stderr:
         print(process.stderr, file=sys.stderr)
     if not count:
         print("未取得有效的 Node 测试结果，请检查 Node 版本及用例。")
-    print(f"Node: {'PASS' if ok else 'FAIL'} | 用例 {count} | 跳过或待办 {skipped}")
-    return ok, count, skipped
+    print(f"Node: {_status(ok, skipped, todo)} | 总数 {count} | 通过 {passed} | 已知失败 {todo} | 跳过 {skipped}")
+    return ok, count, passed, skipped, todo
+
+
+class CountingResult(unittest.TextTestResult):
+    passed = 0
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.passed += 1
 
 
 def main(argv=None):
@@ -111,6 +131,7 @@ def main(argv=None):
     parser.add_argument("-v", "--verbose", action="count", default=0)
     parser.add_argument("--pattern", help="只跑匹配文件名的 Python 或 JS 用例")
     parser.add_argument("--failfast", action="store_true")
+    parser.add_argument("--strict", action="store_true", help="已知失败或跳过也返回非零退出码")
     parser.add_argument("--list", action="store_true", help="只列测试，不执行")
     args = parser.parse_args(argv)
 
@@ -128,7 +149,7 @@ def main(argv=None):
     sys.path.insert(0, str(FENG_ROOT))
     sys.path.insert(0, str(TESTS_DIR))
     _install_offline_guard()
-    total = skipped = 0
+    total = passed = skipped = todo = 0
     ok = True
     for tier in tiers:
         folder = TESTS_DIR / "features" / tier
@@ -151,25 +172,32 @@ def main(argv=None):
             continue
         if count:
             result = unittest.TextTestRunner(
-                verbosity=2 if args.verbose else 1, failfast=args.failfast, stream=sys.stdout
+                verbosity=2 if args.verbose else 1, failfast=args.failfast, stream=sys.stdout,
+                resultclass=CountingResult,
             ).run(suite)
             ok &= result.wasSuccessful()
             total += result.testsRun
+            passed += result.passed
+            todo += len(result.expectedFailures)
             skipped += len(result.skipped)
             if args.failfast and not ok:
                 break
         if files:
-            passed, n, skip = _run_js(files, args.verbose)
-            ok &= passed
+            js_ok, n, successes, skip, known = _run_js(files, args.verbose)
+            ok &= js_ok
             total += n
+            passed += successes
             skipped += skip
+            todo += known
             if args.failfast and not ok:
                 break
     if not total:
         print("没有执行或列出任何测试。")
         return 1
     if not args.list:
-        print(f"合计: {'PASS' if ok else 'FAIL'} | 用例 {total} | 跳过或待办 {skipped}")
+        if args.strict and (skipped or todo):
+            ok = False
+        print(f"合计: {_status(ok, skipped, todo)} | 总数 {total} | 通过 {passed} | 已知失败 {todo} | 跳过 {skipped}")
     return 0 if ok else 1
 
 

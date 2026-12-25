@@ -125,7 +125,7 @@ for (const mode of ['false', 'throw', 'stop']) {
   });
 }
 
-test('原版画布接口：级联运行必须实际调度生成和视频节点', { skip: '已复现已知适配缺口：实际脚本只调用未提供的 runNode，任务中不修改产品源码' }, async () => {
+test('原版画布接口：级联运行必须实际调度生成和视频节点', async t => {
   // Use only the real dispatch function, never execute the whole browser app.
   const file = join(__dirname, '../../../../Infinite-Canvas/static/js/canvas.js');
   const source = readFileSync(file, 'utf8');
@@ -143,5 +143,10 @@ test('原版画布接口：级联运行必须实际调度生成和视频节点',
   assert.deepEqual(calls, ['gen', 'vid']);
   calls.length = 0;
   const result = await context.runNodeCascade('vid');
+  // Only the reproduced false-success signature is expected; other errors fail.
+  if (result === true && calls.length === 0) {
+    t.todo('级联返回 true，预期调度 2 个节点，实际 0 个');
+  }
   assert.deepEqual(calls, ['gen', 'vid'], `级联返回 ${result}，预期调度 2 个节点，实际 ${calls.length} 个`);
+  assert.equal(result, true);
 });

@@ -20,6 +20,10 @@
 
 使用其他 Python 时：`python -B -X utf8 Infinite-Canvas-ext.feng/tests/run_tests.py all`。
 
+汇总分别显示总数、通过、已知失败和跳过。默认遇到新失败返回非零退出码；需要所有用例都通过时，运行 `.\Infinite-Canvas-ext.feng\run-tests.bat all --strict`，已知失败或跳过也会返回非零退出码。`-v` 可查看断言明细。
+
+运行依赖本地原版画布及同级扩展源码、画布自带 Python 环境和 Node.js（本机验证版本 24）。当前工作区的 `orphan-media-cleanup` 与 `panel-adjustments` 产品文件不在测试提交中：缺少前者会导致清理测试报错，缺少后者会跳过 3 项面板测试。
+
 ## 目录
 
 - `features/p0/`：加载、层间兼容、保存守卫、媒体清理、请求次数与脱敏。
@@ -33,7 +37,7 @@
 
 测试代码须将插件的持久化和输出路径替换为临时目录，必要时用内存 `main` stub 隔离官方主程序；不得启动或重启画布服务、改动真实 canvas/data/output、启动 Photoshop、调用模型 API。前端逻辑通过 Node VM / built-in test 模拟，不依赖浏览器或新装第三方测试库。
 
-目前实际加载的 `features/cascade-fix/script.js` 在原版画布接口模拟下会返回成功但不调度节点：脚本调用 `runNode`，原版接口提供 `runCascadeNodeByType` / `runCascadeNodeWithLoopContext`。对此留有一个**显式跳过**的适配验收用例，不修改产品代码；P1 其余级联行为用提供 `runNode` 的适配夹具验证。修好生产适配后应移除跳过，并把该项改为必须通过。
+实际加载的 `features/cascade-fix/script.js` 调用 `runNode`，原版画布提供 `runCascadeNodeByType` / `runCascadeNodeWithLoopContext`。P1 每次执行跨层用例，先确认原版调度器能依次调度生成、视频节点，再运行插件。仅当插件返回 `true` 且实际调度 0 个节点时标记为已知失败（TODO），不计入通过；其他错误正常报错。适配修复后该用例可自动通过，届时应删除 TODO 分支以防回归。其余级联用例用提供 `runNode` 的夹具测试。
 
 旧 `selftest_*` 与 `browser_*` 脚本保留原样，**不属于本 runner 的默认发现范围**。此前既有改动不由这次测试提交代管。
 

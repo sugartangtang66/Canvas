@@ -90,17 +90,20 @@
     control.className = 'feng-llm-reasoning-row';
     control.setAttribute(CONTROL_ATTR, '1');
     control.innerHTML =
-      '<span class="feng-llm-reasoning-label">思考强度</span>' +
+      '<span class="feng-llm-reasoning-label" title="思考强度">思考</span>' +
       '<select class="feng-llm-reasoning-select" aria-label="思考强度" title="仅对 DeepSeek 模型生效">' +
-        '<option value="">默认（跟随模型）</option>' +
-        '<option value="low">低（low）</option>' +
-        '<option value="high">高（high）</option>' +
-        '<option value="max">最高（max）</option>' +
-        '<option value="off">关闭思考</option>' +
+        '<option value="">默认</option>' +
+        '<option value="low">低</option>' +
+        '<option value="high">高</option>' +
+        '<option value="max">最高</option>' +
+        '<option value="off">关闭</option>' +
       '</select>' +
       '<span class="feng-llm-reasoning-hint">仅 DeepSeek</span>';
 
-    row.insertAdjacentElement('afterend', control);
+    // Keep this control in the official toolbar row so the complete LLM
+    // toolbar can stay on one compact line. The skill extension also mounts
+    // into this same row later, so append rather than creating a second row.
+    row.appendChild(control);
     var select = control.querySelector('.feng-llm-reasoning-select');
     var hint = control.querySelector('.feng-llm-reasoning-hint');
     select.value = normalize(node.fengReasoningEffort);

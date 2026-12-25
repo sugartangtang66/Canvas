@@ -1,0 +1,8 @@
+{
+  "name": "llm-reasoning-effort",
+  "displayName": "LLM 思考强度控制",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "在 DeepSeek LLM 节点提供默认、低、高、最高、关闭五档思考强度；只透传用户明确选择的档位。",
+  "targets": ["canvas.html", "smart-canvas.html"]
+}

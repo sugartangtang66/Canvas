@@ -1,0 +1,10 @@
+{
+  "name": "node-id-copy",
+  "displayName": "复制选中节点 ID",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "选中或框选画布节点后，在右下角小地图上方按钮中复制节点 ID，每行一个。",
+  "targets": [
+    "canvas.html"
+  ]
+}

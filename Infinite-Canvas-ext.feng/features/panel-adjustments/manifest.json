@@ -1,0 +1,8 @@
+{
+  "name": "panel-adjustments",
+  "displayName": "画布面板收纳与输出对比",
+  "version": "2.0.0",
+  "enabled": true,
+  "description": "经典画布工具栏收纳、选中时显示复制 ID、输出预览多参考图对比。",
+  "targets": ["canvas.html"]
+}

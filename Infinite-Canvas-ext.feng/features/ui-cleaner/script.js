@@ -367,11 +367,28 @@
         }
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', hookCreateMenu);
-    } else {
-        hookCreateMenu();
+    function hookSidebarClickExpand() {
+        const sidebar = document.getElementById('studioSidebar');
+        const logo = document.getElementById('sidebarLogoToggle');
+        if (!sidebar || !logo || sidebar.dataset.fengSidebarExpandReady === '1') return;
+        sidebar.dataset.fengSidebarExpandReady = '1';
+
+        logo.addEventListener('click', function () {
+            const expanded = sidebar.classList.toggle('feng-sidebar-click-expanded');
+            sidebar.classList.toggle('feng-sidebar-click-collapsed', !expanded);
+            logo.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        });
     }
 
-    console.log('[FengFeatures] ComfyUI 风格多级收纳菜单 (含防抖安全悬停桥接) 挂载就绪');
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () {
+            hookCreateMenu();
+            hookSidebarClickExpand();
+        });
+    } else {
+        hookCreateMenu();
+        hookSidebarClickExpand();
+    }
+
+    console.log('[FengFeatures] ComfyUI 风格多级收纳菜单与侧栏收纳交互挂载就绪');
 })();

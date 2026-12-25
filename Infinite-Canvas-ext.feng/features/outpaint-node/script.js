@@ -91,6 +91,94 @@
     }
   };
 
+  /* 递归/深度提取任意上游节点的图片资源（支持组、输出块、路由节点及多级生成器） */
+  function extractImagesFromNode(srcNode, list, seen, items, visited) {
+    if (!srcNode) return;
+    visited = visited || Object.create(null);
+    if (srcNode.id && visited[srcNode.id]) return;
+    if (srcNode.id) visited[srcNode.id] = true;
+
+    // 1. group 组节点：展开组内所有子节点
+    if (srcNode.type === 'group' && Array.isArray(srcNode.items)) {
+      srcNode.items.forEach(function (childId) {
+        var childNode = list.find(function (n) { return n && n.id === childId; });
+        if (childNode) {
+          extractImagesFromNode(childNode, list, seen, items, visited);
+        }
+      });
+      return;
+    }
+
+    // 2. image 节点
+    if (srcNode.type === 'image' && srcNode.url) {
+      if (!seen[srcNode.url]) {
+        seen[srcNode.url] = true;
+        items.push({ url: srcNode.url, title: srcNode.title || srcNode.name || 'Image', nodeId: srcNode.id });
+      }
+      return;
+    }
+
+    // 3. output 输出节点：提取 images 列表
+    if (srcNode.type === 'output' && Array.isArray(srcNode.images)) {
+      srcNode.images.forEach(function (item, idx) {
+        var u = typeof item === 'string' ? item : (item && (item.url || item.preview || item.src));
+        if (u && !seen[u]) {
+          seen[u] = true;
+          var t = (item && item.name) || srcNode.title || ('Output #' + (idx + 1));
+          items.push({ url: u, title: t, nodeId: srcNode.id });
+        }
+      });
+      return;
+    }
+
+    // 4. router 路由节点
+    if (srcNode.type === 'router' && srcNode.snapshot && Array.isArray(srcNode.snapshot.refs)) {
+      srcNode.snapshot.refs.forEach(function (r) {
+        if (r && r.url && !seen[r.url]) {
+          seen[r.url] = true;
+          items.push({ url: r.url, title: r.name || 'Router Ref', nodeId: srcNode.id });
+        }
+      });
+      return;
+    }
+
+    // 5. matting / upscale / outpaint 增强节点
+    if (srcNode.type === 'matting' || srcNode.type === 'upscale' || srcNode.type === 'outpaint') {
+      if (Array.isArray(srcNode.resultUrls) && srcNode.resultUrls.length > 0) {
+        srcNode.resultUrls.forEach(function (u2, idx) {
+          if (u2 && !seen[u2]) {
+            seen[u2] = true;
+            items.push({ url: u2, title: (srcNode.title || srcNode.type) + ' #' + (idx + 1), nodeId: srcNode.id });
+          }
+        });
+      } else if (srcNode.resultUrl && !seen[srcNode.resultUrl]) {
+        seen[srcNode.resultUrl] = true;
+        items.push({ url: srcNode.resultUrl, title: srcNode.title || srcNode.type, nodeId: srcNode.id });
+      }
+      return;
+    }
+
+    // 6. 生成器节点 generatedOutputs 数组
+    if (Array.isArray(srcNode.generatedOutputs) && srcNode.generatedOutputs.length > 0) {
+      srcNode.generatedOutputs.forEach(function (item, idx) {
+        var u = typeof item === 'string' ? item : (item && (item.url || item.preview));
+        if (u && !seen[u]) {
+          seen[u] = true;
+          var t = (item && item.name) || (srcNode.title || 'Generated') + ' #' + (idx + 1);
+          items.push({ url: u, title: t, nodeId: srcNode.id });
+        }
+      });
+      return;
+    }
+
+    // 7. 通用 fallback url 或 output.url
+    var fallbackUrl = srcNode.url || (srcNode.output && (srcNode.output.url || (Array.isArray(srcNode.output.images) && srcNode.output.images[0])));
+    if (fallbackUrl && typeof fallbackUrl === 'string' && !seen[fallbackUrl]) {
+      seen[fallbackUrl] = true;
+      items.push({ url: fallbackUrl, title: srcNode.title || srcNode.name || srcNode.type || 'Image', nodeId: srcNode.id });
+    }
+  }
+
   /* 寻找所有连入的上游图片 */
   function findUpstreamImages(nodeId) {
     var conns = readConnections();
@@ -105,41 +193,7 @@
       var srcId = inConns[i].from;
       var srcNode = list.find(function (n) { return n && n.id === srcId; });
       if (!srcNode) continue;
-
-      if (srcNode.type === 'image' && srcNode.url) {
-        if (!seen[srcNode.url]) {
-          seen[srcNode.url] = true;
-          items.push({ url: srcNode.url, title: srcNode.title || srcNode.name || 'Image', nodeId: srcNode.id });
-        }
-      }
-      if (srcNode.url || (srcNode.output && srcNode.output.url)) {
-        var u = srcNode.url || srcNode.output.url;
-        if (u && !seen[u]) {
-          seen[u] = true;
-          items.push({ url: u, title: srcNode.title || srcNode.name || srcNode.type, nodeId: srcNode.id });
-        }
-      }
-      if (srcNode.type === 'router' && srcNode.snapshot && Array.isArray(srcNode.snapshot.refs)) {
-        srcNode.snapshot.refs.forEach(function (r) {
-          if (r && r.url && !seen[r.url]) {
-            seen[r.url] = true;
-            items.push({ url: r.url, title: r.name || 'Router Ref', nodeId: srcNode.id });
-          }
-        });
-      }
-      if (srcNode.type === 'matting' || srcNode.type === 'upscale' || srcNode.type === 'outpaint') {
-        if (Array.isArray(srcNode.resultUrls) && srcNode.resultUrls.length > 0) {
-          srcNode.resultUrls.forEach(function (u2) {
-            if (u2 && !seen[u2]) {
-              seen[u2] = true;
-              items.push({ url: u2, title: srcNode.title || srcNode.name || srcNode.type, nodeId: srcNode.id });
-            }
-          });
-        } else if (srcNode.resultUrl && !seen[srcNode.resultUrl]) {
-          seen[srcNode.resultUrl] = true;
-          items.push({ url: srcNode.resultUrl, title: srcNode.title || srcNode.name || srcNode.type, nodeId: srcNode.id });
-        }
-      }
+      extractImagesFromNode(srcNode, list, seen, items, Object.create(null));
     }
     return items;
   }
@@ -824,15 +878,23 @@
           var inConns = conns.filter(function (c) { return c && c.to === gen.id; });
           inConns.forEach(function (c) {
             var src = list.find(function (n) { return n && n.id === c.from; });
-            if (src && src.type === NODE_TYPE) {
-              if (Array.isArray(src.resultUrls) && src.resultUrls.length > 0) {
-                src.resultUrls.forEach(function (u, i) {
-                  sources.push({ url: u, kind: 'image', name: (src.title || 'Outpaint Output') + ' #' + (i + 1) });
-                });
-              } else if (src.resultUrl) {
-                sources.push({ url: src.resultUrl, kind: 'image', name: src.title || 'Outpaint Output' });
-              }
-            }
+            if (!src || src.type !== NODE_TYPE) return;
+            var urls = Array.isArray(src.resultUrls) && src.resultUrls.length > 0
+              ? src.resultUrls
+              : (src.resultUrl ? [src.resultUrl] : []);
+            urls.forEach(function (u, i) {
+              if (!u) return;
+              var sourceId = src.id + ':generated:' + i + ':' + u;
+              if (sources.some(function (item) { return item && (item.id === sourceId || (item.preview === u)); })) return;
+              sources.push({
+                id: sourceId,
+                type: 'generatedImage',
+                label: (src.title || 'Outpaint Output') + ' #' + (i + 1),
+                preview: u,
+                refs: [{ url: u, kind: 'image', name: (src.title || 'Outpaint Output') + ' #' + (i + 1), nodeId: src.id }],
+                prompt: ''
+              });
+            });
           });
         }
       } catch (e) {}
@@ -840,7 +902,26 @@
     };
   }
 
-  /* 允许连线创建连接 */
+  function isEnhancementType(type) {
+    return type === 'matting' || type === 'upscale' || type === 'outpaint';
+  }
+
+  function isGeneratorType(type) {
+    return type === 'generator' || type === 'msgen' || type === 'comfy' || type === 'ltxDirector' || type === 'video' || type === 'rh';
+  }
+
+  function wouldCreateLocalCycle(fromId, toId) {
+    var conns = readConnections() || [];
+    var visited = Object.create(null);
+    function walk(id) {
+      if (id === fromId) return true;
+      if (visited[id]) return false;
+      visited[id] = true;
+      return conns.some(function (c) { return c && c.from === id && walk(c.to); });
+    }
+    return walk(toId);
+  }
+
   var origCanConnect = window.canConnect;
   if (typeof origCanConnect === 'function') {
     window.canConnect = function (fromId, toId) {
@@ -849,9 +930,13 @@
         if (list) {
           var from = list.find(function (n) { return n && n.id === fromId; });
           var to = list.find(function (n) { return n && n.id === toId; });
-          if (from && to) {
-            if (from.type === NODE_TYPE || to.type === NODE_TYPE) {
-              return from.id !== to.id;
+          if (from && to && (from.type === NODE_TYPE || to.type === NODE_TYPE)) {
+            if (from.id === to.id || wouldCreateLocalCycle(from.id, to.id)) return false;
+            if (to.type === NODE_TYPE) {
+              return from.type === 'image' || from.type === 'group' || from.type === 'output' || from.type === 'router' || isEnhancementType(from.type) || isGeneratorType(from.type);
+            }
+            if (from.type === NODE_TYPE) {
+              return to.type === 'output' || isEnhancementType(to.type) || isGeneratorType(to.type);
             }
           }
         }

@@ -1,0 +1,7 @@
+{
+  "name": "superx-openai-compat",
+  "displayName": "指定主机的 OpenAI 兼容协议修正",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "仅对 Infinite-Canvas-ext.feng/.env.superx-host 中精确指定的主机，将 gemini-4-argon 和 gemini-4-neon 的 gemini 协议修正为 OpenAI 兼容协议。文件只填一行主机名，不填网址、端口或密钥。未配置时不生效。"
+}

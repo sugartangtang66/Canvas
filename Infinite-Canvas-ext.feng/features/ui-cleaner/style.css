@@ -299,3 +299,108 @@ nav > div[style*="height:1px"] {
     background: rgba(255, 255, 255, 0.08) !important;
     color: #38bdf8 !important;
 }
+
+/* 主页左侧导航：默认收纳，靠近或点击顶部图标才展开。 */
+@media (min-width: 641px) {
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) {
+        width: 80px !important;
+    }
+
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .nav-item,
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .nav-fold-toggle {
+        width: 48px !important;
+    }
+
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .nav-text,
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .side-pill-text,
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .settings-fold-chevron,
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .project-version-full,
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .update-version-full,
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .update-action-prefix {
+        opacity: 0 !important;
+        max-width: 0 !important;
+    }
+
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .side-pill {
+        width: 44px !important;
+        gap: 0 !important;
+    }
+
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .project-version-badge,
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .update-now-btn {
+        width: 44px !important;
+    }
+
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .project-version-compact,
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .update-version-compact {
+        display: inline !important;
+    }
+
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .project-version-full,
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .update-version-full,
+    #studioSidebar:not(:hover):not(.feng-sidebar-click-expanded) .update-action-prefix {
+        display: none !important;
+    }
+
+    #studioSidebar.feng-sidebar-click-expanded,
+    #studioSidebar.feng-sidebar-click-expanded .nav-item,
+    #studioSidebar.feng-sidebar-click-expanded .nav-fold-toggle,
+    #studioSidebar.feng-sidebar-click-expanded .side-pill,
+    #studioSidebar.feng-sidebar-click-expanded .project-version-badge,
+    #studioSidebar.feng-sidebar-click-expanded .update-now-btn {
+        transition-delay: 0s;
+    }
+
+    #studioSidebar.feng-sidebar-click-collapsed:hover {
+        width: 80px !important;
+    }
+
+    #studioSidebar.feng-sidebar-click-collapsed:hover .nav-item,
+    #studioSidebar.feng-sidebar-click-collapsed:hover .nav-fold-toggle {
+        width: 48px !important;
+    }
+
+    #studioSidebar.feng-sidebar-click-collapsed:hover .nav-text,
+    #studioSidebar.feng-sidebar-click-collapsed:hover .side-pill-text,
+    #studioSidebar.feng-sidebar-click-collapsed:hover .settings-fold-chevron {
+        opacity: 0 !important;
+        max-width: 0 !important;
+    }
+
+    #studioSidebar.feng-sidebar-click-collapsed:hover .side-pill,
+    #studioSidebar.feng-sidebar-click-collapsed:hover .project-version-badge,
+    #studioSidebar.feng-sidebar-click-collapsed:hover .update-now-btn {
+        width: 44px !important;
+    }
+
+    #studioSidebar.feng-sidebar-click-expanded {
+        width: 220px !important;
+    }
+
+    #studioSidebar.feng-sidebar-click-expanded .nav-item,
+    #studioSidebar.feng-sidebar-click-expanded .nav-fold-toggle {
+        width: 190px !important;
+    }
+
+    #studioSidebar.feng-sidebar-click-expanded .nav-text,
+    #studioSidebar.feng-sidebar-click-expanded .side-pill-text,
+    #studioSidebar.feng-sidebar-click-expanded .settings-fold-chevron,
+    #studioSidebar.feng-sidebar-click-expanded .project-version-full,
+    #studioSidebar.feng-sidebar-click-expanded .update-version-full,
+    #studioSidebar.feng-sidebar-click-expanded .update-action-prefix {
+        opacity: 1 !important;
+        max-width: 130px !important;
+    }
+
+    #studioSidebar.feng-sidebar-click-expanded .side-pill,
+    #studioSidebar.feng-sidebar-click-expanded .project-version-badge,
+    #studioSidebar.feng-sidebar-click-expanded .update-now-btn {
+        width: 170px !important;
+    }
+}
+
+@media (max-width: 640px) {
+    #studioSidebar.feng-sidebar-click-expanded {
+        width: 220px !important;
+    }
+}

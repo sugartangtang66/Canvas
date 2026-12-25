@@ -322,7 +322,7 @@
       moved: false
     };
     document.addEventListener('mousemove', onMultiDragMove);
-    document.addEventListener('mouseup', onMultiDragUp);
+    document.addEventListener('mouseup', finishMultiDrag);
   }
 
   function onMultiDragMove(e) {
@@ -350,7 +350,7 @@
     if (!multiDrag) return;
     var state = multiDrag;
     document.removeEventListener('mousemove', onMultiDragMove);
-    document.removeEventListener('mouseup', onMultiDragUp);
+    document.removeEventListener('mouseup', finishMultiDrag);
     state.records.forEach(function (record) { record.card.classList.remove('dragging'); });
     multiDrag = null;
     if (!state.moved) return;

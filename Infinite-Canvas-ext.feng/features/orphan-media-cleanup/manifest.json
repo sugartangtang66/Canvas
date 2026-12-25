@@ -1,0 +1,12 @@
+{
+  "name": "orphan-media-cleanup",
+  "displayName": "节点外生成媒体自动清理",
+  "version": "1.0.0",
+  "enabled": false,
+  "description": "默认关闭。启用后，启动或打开画布时会直接删除已记录为无引用满 30 天的生成媒体，不经过回收站。请先备份并确认所有画布可正常读取。",
+  "targets": [
+    "canvas.html",
+    "smart-canvas.html",
+    "canvas-list.html"
+  ]
+}

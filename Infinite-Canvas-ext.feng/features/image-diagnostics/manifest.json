@@ -1,0 +1,7 @@
+{
+  "name": "image-diagnostics",
+  "displayName": "Image Generation Diagnostics",
+  "version": "1.0.0",
+  "enabled": true,
+  "description": "Logs sanitized provider and request metadata for failed image-generation calls without recording prompts or image data."
+}

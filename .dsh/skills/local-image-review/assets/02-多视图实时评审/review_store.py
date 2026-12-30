@@ -86,7 +86,7 @@ class ReviewStore:
                     if image == ref or image.resolve()!=image or not image.is_relative_to(self.output) or (rid not in dynamic and image.suffix.lower()!='.png'):
                         raise ValueError('生成路径越界或格式不符')
                     sources[rid] = (ref,image.parent,image.name)
-                    rows[rid] = dict(record_id=rid,brand=brand,style=style,style_key=key,view=view,view_index=j,status='pending',generated_path='',ref_path=str(ref),available=False,version='',sha256='',ref_version=digest(str(ref).encode()),gen_retry_count=0,selected=False,regen=False,regen_reason='',note='',revision=1,created_at=now(),updated_at=now())
+                    rows[rid] = dict(record_id=rid,brand=brand,style=style,style_key=key,view=view,view_index=j,status='pending',generated_path='',ref_path=str(ref),available=False,version='',sha256='',ref_version=digest(str(ref).encode()),gen_retry_count=0,held=False,selected=False,regen=False,regen_reason='',note='',revision=1,created_at=now(),updated_at=now())
             if not rows: raise ValueError('计划为空')
             refs = {ref for ref,_,_ in sources.values()}
             targets = {folder/name for _,folder,name in sources.values()}
@@ -204,8 +204,9 @@ class ReviewStore:
                     if body['base_revision'] != old['revision']:
                         raise Problem(409,'记录已被修改，请核对两份内容。',item=old.copy(),patch=patch,scan_version=self.version)
                     new = dict(old,**patch)
-                    if patch.get('selected'): new['regen'] = False
-                    if patch.get('regen'): new['selected'] = False
+                    flags = ('selected','regen','held')
+                    if any(patch.get(k) for k in flags):
+                        new.update({k: bool(patch.get(k)) for k in flags})
                     if old != new:
                         new.update(revision=old['revision']+1,updated_at=now())
                         rows[rid] = new
@@ -248,10 +249,10 @@ class ReviewStore:
         p = body.get('patch')
         if type(body.get('base_revision')) is not int or not isinstance(p,dict) or not p or set(p)-set(MANUAL): raise Problem(400,'需要版本号和合法的人工字段')
         for k,v in p.items():
-            if k in MANUAL[:2]:
+            if k in ('selected','regen','held'):
                 if type(v) is not bool: raise Problem(400,'标记必须为布尔值')
             elif not isinstance(v,str) or len(v)>4000 or re.search('[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]',v): raise Problem(400,'请输入不超过4000字的有效文本')
-        if p.get('selected') and p.get('regen'): raise Problem(400,'选用和重生不可同时勾选')
+        if sum(bool(p.get(k)) for k in ('selected','regen','held'))>1: raise Problem(400,'选用、重生和暂放只能选一个')
         with self.lock:
             if rid not in self.rows: raise Problem(404,'未知图位')
             self.sync(rid,body)

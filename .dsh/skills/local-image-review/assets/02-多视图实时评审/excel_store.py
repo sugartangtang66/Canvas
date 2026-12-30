@@ -8,8 +8,9 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 
-MANUAL = ('selected','regen','regen_reason','note')
+MANUAL = ('selected','regen','regen_reason','note','held')
 HEAD = '记录ID 品牌 款式 款号/方案 视角 生成状态 生成图路径 原参考路径 图片指纹 选用 设置重新生成 重生原因 我的备注 创建时间 更新时间 记录版本 人工校验'.split()
+HEAD.append('暂放（自行生成）')
 STATUS = dict(generated='已出图', running='进行中', retry='重试', failed='失败', uncertain='待核实', queued='排队', pending='等待中')
 
 
@@ -22,13 +23,16 @@ def digest(data: bytes) -> str:
 
 
 def fingerprint(row: dict) -> str:
-    return digest(json.dumps([row[k] for k in MANUAL]).encode())
+    # 未暂放时沿用旧校验串，升级不会改变原记录版本。
+    fields = MANUAL if row['held'] else MANUAL[:-1]
+    return digest(json.dumps([row[k] for k in fields]).encode())
 
 
 def stats(rows) -> dict:
     return dict(planned=len(rows), generated=sum(r['available'] for r in rows),
                 selected=sum(r['selected'] for r in rows), regen=sum(r['regen'] for r in rows),
-                reviewed=sum(bool(any(r[k] for k in MANUAL)) for r in rows))
+                reviewed=sum(bool(any(r[k] for k in MANUAL)) for r in rows),
+                held=sum(r['held'] for r in rows))
 
 
 def flag(v) -> bool:
@@ -66,9 +70,11 @@ class Ledger:
     def parse(self, raw: bytes, rows: dict):
         wb = load_workbook(io.BytesIO(raw))
         ws = wb['评审记录']
-        if [c.value for c in ws[1][:len(HEAD)]] != HEAD or not {'统计','使用说明'} <= set(wb.sheetnames):
+        headers = [c.value for c in ws[1][:len(HEAD)]]
+        legacy = headers == HEAD[:-1]
+        if (not legacy and headers != HEAD) or not {'统计','使用说明'} <= set(wb.sheetnames):
             raise ValueError('台账结构已改变')
-        result, indices, dirty = {}, {}, False
+        result, indices, dirty = {}, {}, legacy
         for n, cells in enumerate(ws.iter_rows(min_row=2,max_col=len(HEAD)),2):
             vals = [c.value for c in cells]
             key = vals[0]
@@ -76,10 +82,11 @@ class Ledger:
             if key not in rows or key in indices or any(c.data_type in ('e','f') for c in cells[9:13]):
                 raise ValueError('台账记录 ID 或数据异常')
             indices[key] = n
-            a,b,c,d,created,updated,rev,check = vals[9:]
+            a,b,c,d,created,updated,rev,check,held = vals[9:]
             entry = dict(selected=flag(a),regen=flag(b),regen_reason='' if c is None else str(c),note='' if d is None else str(d))
-            if entry['selected'] and entry['regen'] or type(rev) is not int or rev < 1:
-                raise ValueError('选用和重生冲突，或版本无效')
+            entry['held'] = flag(held)
+            if entry['selected'] + entry['regen'] + entry['held'] > 1 or type(rev) is not int or rev < 1:
+                raise ValueError('选用、重生、暂放冲突，或版本无效')
             old = rows[key]
             changed = check != fingerprint(entry)
             if changed or (self.original and fingerprint(old) != fingerprint(entry)):
@@ -96,7 +103,7 @@ class Ledger:
 
     def reload(self, rows: dict) -> tuple[bool,bool]:
         raw = self.read()
-        if raw == self.original: return False, raw is None
+        if raw == self.original: return False, raw is None or self.book['评审记录']['R1'].value is None
         wb, indices, result, dirty = self.parse(raw, rows)
         self.book, self.indices, self.original = wb, indices, raw
         for key, entry in result.items(): rows[key].update(entry)
@@ -145,14 +152,26 @@ class Ledger:
     def commit(self, rows: dict):
         wb = self.book or self.create(rows)
         ws = wb['评审记录']
+        if ws['R1'].value is None or not ws.column_dimensions.get('R'):
+            ws['R1'] = HEAD[-1]
+            ws['R1'].font = Font(color='FFFFFF',bold=True)
+            ws['R1'].fill = PatternFill('solid',fgColor='644196')
+            ws.column_dimensions['R'].width = 24
+            ws.auto_filter.ref = f'A1:R{len(rows)+1}'
+            dv = DataValidation(type='list',formula1='"是,否"',showErrorMessage=True)
+            ws.add_data_validation(dv)
+            dv.add(f'R2:R{len(rows)+1}')
+            wb['使用说明']['A2'] = '仅编辑 J–M 和 R 列；选用、重生、暂放用是/否，最多一项为是。'
         for key,r in rows.items():
+            if r['selected'] + r['regen'] + r['held'] > 1: raise ValueError('评审标记冲突')
             values = metadata(r) + ['是' if r[k] else '否' for k in MANUAL[:2]] + [r[k] for k in ('regen_reason','note','created_at','updated_at','revision')] + [fingerprint(r)]
+            values.append('是' if r['held'] else '否')
             for j,v in enumerate(values,1):
                 cell = ws.cell(self.indices[key],j)
                 cell.value = v
                 if isinstance(v,str): cell.data_type = 's'
         summary = wb['统计']
-        for i,(title,value) in enumerate(zip(('总计划','已出图','选用','待重新生成','已评审'),stats(rows.values()).values()),2):
+        for i,(title,value) in enumerate(zip(('总计划','已出图','选用','待重新生成','已评审','暂放'),stats(rows.values()).values()),2):
             summary.cell(i,1,title)
             summary.cell(i,2,value)
         stream = io.BytesIO()

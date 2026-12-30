@@ -78,6 +78,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/state': return self.send_json(store.response(since=query.get('since')))
             media = re.fullmatch('/api/media/([0-9]+-[0-9]+)',path)
             if media: return self.reply(200,*store.media(media[1],query.get('kind','generated'),query.get('variant','full')))
+        target = re.fullmatch('/api/upload/([0-9]+-[0-9]+)',path)
+        if target and self.command == 'POST':
+            from manual_upload import upload
+            return self.send_json(upload(store,target[1],self))
         body = self.payload() if write else {}
         item = re.fullmatch('/api/item/([0-9]+-[0-9]+)',path)
         if item:

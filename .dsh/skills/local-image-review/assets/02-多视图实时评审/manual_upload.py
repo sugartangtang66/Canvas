@@ -30,24 +30,20 @@ def upload(store, rid, req):
         expected = req.headers.get('X-Version')
         if not src or not row['held'] or row['revision']!=rev or row['version']!=expected:
             raise Problem(409,'请刷新后在暂放图位重新上传')
-        dst = store.data/'精修'/rid/'generated'/src.name
-        if dst.resolve()!=dst or (dst.exists() and dst!=src): raise Problem(409,'精修图有变化，请刷新')
         old = src.read_bytes()
         if digest(old)!=expected: raise Problem(409,'图片已变化，请刷新')
-        if dst==src: _backup(dst,old)
-        tmp = Ledger.stage(dst,raw)
+        _backup(src,old)
+        tmp = Ledger.stage(src,raw)
         try:
-            if src.read_bytes()!=old: raise Problem(409,'图片已变化，请刷新')
-            if dst==src: os.replace(tmp,dst)
-            else: os.rename(tmp,dst)
+            if store.generated(rid)!=src or src.read_bytes()!=old: raise Problem(409,'图片已变化，请刷新')
+            os.replace(tmp,src)
             try:
-                if dst.read_bytes()!=raw: raise Problem(409,'回传校验失败')
+                if src.read_bytes()!=raw: raise Problem(409,'回传校验失败')
                 sha = digest(raw)
-                store.sync(rid,dict(base_revision=rev,patch=dict(held=False,generated_path=str(dst),version=sha,sha256=sha)))
+                store.sync(rid,dict(base_revision=rev,patch=dict(held=False,generated_path=str(src),version=sha,sha256=sha)))
             except Exception:
-                if dst.read_bytes()==raw:
-                    if dst==src: os.replace(Ledger.stage(dst,old),dst)
-                    else: dst.unlink()
+                if src.read_bytes()==raw:
+                    os.replace(Ledger.stage(src,old),src)
                 raise
             store.valid.pop(rid,None)
             return store.response(rid)

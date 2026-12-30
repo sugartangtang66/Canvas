@@ -132,9 +132,6 @@ class ReviewStore:
         if len(names)==1:
             e = names[0]
             p = Path(e.path)
-            edited = self.data/'精修'/rid/'generated'/p.name
-            if edited.is_file():
-                folder,p = edited.parent,edited
             st = p.stat()
             stamp = (p,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
             old = self.valid.get(rid)
@@ -147,7 +144,7 @@ class ReviewStore:
                 if not old or old[1]!=sha: valid_image(raw)
                 end = p.stat()
                 if (end.st_size,end.st_mtime_ns)!=(st.st_size,st.st_mtime_ns): raise ValueError('写入中')
-                delay = 0 if p==edited or len(self.rows)<=12 else 30+hash(rid)%30
+                delay = 0 if len(self.rows)<=12 else 30+hash(rid)%30
                 self.valid[rid] = stamp,sha,time.monotonic()+delay
             path = str(p)
         else: self.valid.pop(rid,None)
@@ -267,7 +264,7 @@ class ReviewStore:
             if rid in self.dynamic:
                 if not p.name.startswith(prefix) or p.suffix.lower()!='.png': return None
             elif p.name != prefix: return None
-            if p.parent not in (folder,self.data/'精修'/rid/'generated') or p.resolve()!=p or not p.is_file() or (ref.exists() and p.samefile(ref)): return None
+            if p.parent!=folder or p.stat().st_nlink!=1 or p.resolve()!=p or not p.is_file() or (ref.exists() and p.samefile(ref)): return None
             return p
 
     def media(self,rid: str,kind: str,variant: str) -> tuple[bytes,str,str]:

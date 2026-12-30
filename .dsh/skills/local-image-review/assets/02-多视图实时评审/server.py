@@ -102,10 +102,9 @@ class Handler(BaseHTTPRequestHandler):
                 p = store.generated(rid)
                 if not p: raise Problem(404,'该图位暂无可编辑的生成图')
                 if body.get('expected_version') != item['version']: raise Problem(409,'图片版本已更新，请刷新后重试',item=item)
-                edit = store.data/'精修'
                 try:
                     from ps_bridge import PsBridge
-                    result = PsBridge().open_generated(rid,p,edit if p.is_relative_to(edit) else store.output,item['version'],store.generated,edit_root=edit)
+                    result = PsBridge().open_generated(rid,p,store.output,item['version'],store.generated)
                 except RuntimeError as exc: raise Problem(503,str(exc)) from exc
                 return self.send_json(result)
         raise Problem(404,'未找到所请求的内容')

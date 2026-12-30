@@ -75,7 +75,7 @@ class PsBridge:
         except (PsBridgeError, OSError, ValueError, KeyError, TypeError):
             return False
 
-    def open_generated(self, record_id, generated_path, allowed_root, expected_sha, expected_path_getter, *, edit_root=None):
+    def open_generated(self, record_id, generated_path, allowed_root, expected_sha, expected_path_getter):
         """Getter must return the trusted available non-reference path for this ID, never request data."""
         if not isinstance(record_id, str) or not re.fullmatch(r'[0-9]+-[0-9]+', record_id):
             raise PsBridgeError('记录编号无效。')
@@ -83,17 +83,6 @@ class PsBridge:
             try:
                 exe = self._program()
                 path, root = Path(generated_path), Path(allowed_root)
-                source = path
-                target = None
-                if edit_root is not None:
-                    edits = Path(edit_root)
-                    target = edits / record_id / 'generated' / path.name
-                    if not edits.is_absolute() or target.resolve() != target:
-                        raise PsBridgeError('精修目录不能是链接或相对路径。')
-                    if path.is_relative_to(edits):
-                        if path != target:
-                            raise PsBridgeError('精修记录不匹配。')
-                        root = edits
                 _checked(record_id, path, root, expected_path_getter)
                 data = path.read_bytes()
                 if hashlib.sha256(data).hexdigest() != expected_sha:
@@ -102,35 +91,14 @@ class PsBridge:
                     image.verify()
                 with Image.open(io.BytesIO(data), formats=['PNG']) as image:
                     image.load()
-                if target is not None:
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    if target.parent.resolve(strict=True) != target.parent:
-                        raise PsBridgeError('精修目录发生变化。')
-                    if not target.exists():
-                        import tempfile
-                        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
-                            tmp.write(data)
-                            tmp.flush()
-                            os.fsync(tmp.fileno())
-                        # Windows rename fails if another process created the target.
-                        os.rename(tmp.name, target)
-                    _checked(record_id, target, edits, lambda _: target)
-                    if target.read_bytes() != data:
-                        raise PsBridgeError('已有精修图版本不同，未覆盖，请刷新。')
-                    path = target
                 backup = _backup(path, data)
             except PsBridgeError:
                 raise
             except Exception as exc:
                 raise PsBridgeError('请检查 Photoshop 配置、PNG 完整性和备份目录权限，未启动。') from exc
             try:
-                current = expected_path_getter(record_id)
-                if not current or Path(current) not in (source, path):
-                    raise PsBridgeError('生成记录已切换。')
-                _checked(record_id, source, root, lambda _: source)
-                if target is not None:
-                    _checked(record_id, path, edits, lambda _: path)
-                if source.read_bytes() != data or (source != path and path.read_bytes() != data):
+                _checked(record_id, path, root, expected_path_getter)
+                if path.read_bytes() != data:
                     raise PsBridgeError('生成图已更新。')
                 process = self.popen([str(exe), str(path)], shell=False)
             except Exception as exc:

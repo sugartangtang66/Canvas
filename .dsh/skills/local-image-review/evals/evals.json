@@ -1,0 +1,8 @@
+{
+  "skill_name": "local-image-review",
+  "evals": [
+    {"id":1,"prompt":"参考图配三个候选，点开滑动对比，逐个标开发或不开发，还要能写备注。","expected_output":"使用 A，以合成样本验证自动保存和重开；不触发生产。","files":[]},
+    {"id":2,"prompt":"这批有七个视角，生成一张显示一张，点设置重新生成后我想去 Excel 看。","expected_output":"使用 B，验证迟到图片、七图位与重生标记，未调用生图。","files":[]},
+    {"id":3,"prompt":"为什么点了重新生成没出新图？只告诉我原因。","expected_output":"解释返工登记和生产队列的区别，不写入、不提交、不改模板。","files":[]}
+  ]
+}

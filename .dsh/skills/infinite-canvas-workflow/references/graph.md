@@ -29,11 +29,11 @@
 
 先检查 `prompt.text`、组内文本、`llm.systemPrompt`、连接输入与 `userInput` 的实际优先级（`llmInputText`、`runLLMNode`）。仅改命中 ID 的已确认字段，预演匹配数量；重新计算受影响分支，不能把旧 `outputText` 当作新结果。
 
-已授权公司生图的配套 LLM 无需另行确认费用。按 `callCanvasLLM` 构造 `POST /api/canvas-llm`：`provider,model,system_prompt,message,messages,images,videos`，其中 `message` 非空、`images` 是 URL 字符串数组，常规多模态分支只取前 8 图。核对返回 `model,text`，空回复或占位错误文本均停。经典节点模式的 `llm.outputText` 才进入下游，非空提示来源按有效顺序用两个换行拼接。核最终请求与日志而非只看节点文本；冻结有效提示及版本，禁止擅自润色。
+核实配套 LLM 在授权范围内。按 `callCanvasLLM` 构造 `POST /api/canvas-llm`：`provider,model,system_prompt,message,messages,images,videos`，其中 `message` 非空、`images` 是 URL 字符串数组，常规多模态分支只取前 8 图。核对返回 `model,text`，空回复或占位错误文本均停。经典节点模式的 `llm.outputText` 才进入下游，非空提示来源按有效顺序用两个换行拼接。核最终请求与日志而非只看节点文本；冻结有效提示及版本，禁止擅自润色。
 
 ## 5. 生图模型与请求
 
-以 `OnlineImageRequest`、`build_online_image_result`、`runGenerator` 为准。生成会向已配置供应商发送素材且可能扣费，先核对账号、渠道、模型、任务量和授权范围。已授权公司生图无需另行确认费用。按[队列规则](batch.md)在原线路流式并发，不切路；只用已配置的 `apiProvider` 和实际模型 ID；Nano Banana 不是可以直接猜填的 ID。核对 `resolveImageProviderId`、`resolveImageModel` 是否发生回退；不符则停。
+以 `OnlineImageRequest`、`build_online_image_result`、`runGenerator` 为准。生成会向已配置供应商发送素材，先核对账号、渠道、模型、任务量和授权范围。按[队列规则](batch.md)在原线路流式并发，不切路；只用已配置的 `apiProvider` 和实际模型 ID；Nano Banana 不是可以直接猜填的 ID。核对 `resolveImageProviderId`、`resolveImageModel` 是否发生回退；不符则停。
 
 - `POST /api/canvas-image-tasks` 传 `provider_id,model,prompt,size,quality,n:1,reference_images`；参考为按序 `{url,name,role,kind:'image'}` 对象数组。按 `generatorSizeForRun` 推导尺寸，后端会向 16 倍数对齐；按渠道核 `aspect_ratio,resolution`。前端 `count` 会发多任务，后端 `n` 也会并发，不能双重放大。同步 `/api/online-image` 属另一提交入口，不要同时使用。
 - 提交前记录唯一作业键，返回立即持久化本机 `task_id`。仅 `GET /api/canvas-image-tasks/{task_id}` 查该任务，`queued/running` 等待，`succeeded` 核 `result.images/image_items`、`params`、渠道、模型及落盘。直接调用只更新服务历史，不等于画布节点已回填。若明确要求回填，按第 2 节并对照 `mergeGeneratedOutputs`、`appendOutputImages`、`addGenerationLog`，去重后保存。

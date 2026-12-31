@@ -4,6 +4,9 @@
 
 ## 1. 只读定位
 
+- 默认入口为 **feng 新版**。确认 `combined_bootstrap:app` 按官方 → 同事扩展 → 用户 feng 插件加载，核对 `start-with-ext-feng.bat` 的环境（`DISABLE_FENG_EXT=0`）与实际页面。纯同事模式 `start-with-ext.bat` 不作为默认。仅获授权时启动或重启，先核目标进程、在途和未保存编辑；不要误关其他服务。
+- 默认首页 `/` 可能被同事扩展改为 legacy，优先核验 `/modern` 的资源版本、两层扩展注入标记及实际加载；不能凭脚本名或版本号判断插件生效。版本或注入不符先排查，勿回退旧入口。另比对用户目标工作流与实际请求的节点、提示词、参考图顺序、模型、参数，不能凭存档哈希没变判断工作流最新。
+
 - 在活动实例的 `data/canvases` 按 ID、标题、项目、节点 ID 交叉匹配，排除 `deleted_at` 非零、备份、归档。最近修改不等于用户当前画布；重名需确认 ID。不要拿历史记录当节点表。主程序 `iter_canvas_records` 会清理过期回收站，严格只读时不要用枚举列表接口。
 - 仅对确认的本机服务取 `GET /api/canvases/{id}` 的 `canvas`，比对磁盘版本与 `updated_at`。ID 仅允许字母数字、下划线和连字符。缺失、在途编辑、运行状态不明时不写。不要输出原始配置、签名 URL、请求头或完整日志。
 - 在本技能目录用 Python 3.9+ 执行 `python scripts/graph.py "画布.json" --target 目标节点ID`；去掉 `--target` 查全图；文件名用 `-` 可从标准输入读取 JSON。支持裸对象及 `canvas` / `workflow` 包装。脚本离线只读，输出全图计数、所选上游、组成员、结构依赖顺序及异常。退出 0 仅表示结构检查通过，1 为连线、成员或环异常，2 为输入错误。即使指定目标，完整性检查仍覆盖全图。`pending_hint` 仅是线索；脚本不能证明服务空闲、图片有效、语义正确或实际运行顺序。
@@ -30,7 +33,7 @@
 
 ## 5. 生图模型与请求
 
-以 `OnlineImageRequest`、`build_online_image_result`、`runGenerator` 为准。生成会向已配置供应商发送素材且可能扣费，先核对账号、渠道、模型、任务量和授权范围。已授权公司生图无需另行确认费用。统一流式单通道，不切路；只用已配置的 `apiProvider` 和实际模型 ID；Nano Banana 不是可以直接猜填的 ID。核对 `resolveImageProviderId`、`resolveImageModel` 是否发生回退；不符则停。
+以 `OnlineImageRequest`、`build_online_image_result`、`runGenerator` 为准。生成会向已配置供应商发送素材且可能扣费，先核对账号、渠道、模型、任务量和授权范围。已授权公司生图无需另行确认费用。按[队列规则](batch.md)在原线路流式并发，不切路；只用已配置的 `apiProvider` 和实际模型 ID；Nano Banana 不是可以直接猜填的 ID。核对 `resolveImageProviderId`、`resolveImageModel` 是否发生回退；不符则停。
 
 - `POST /api/canvas-image-tasks` 传 `provider_id,model,prompt,size,quality,n:1,reference_images`；参考为按序 `{url,name,role,kind:'image'}` 对象数组。按 `generatorSizeForRun` 推导尺寸，后端会向 16 倍数对齐；按渠道核 `aspect_ratio,resolution`。前端 `count` 会发多任务，后端 `n` 也会并发，不能双重放大。同步 `/api/online-image` 属另一提交入口，不要同时使用。
 - 提交前记录唯一作业键，返回立即持久化本机 `task_id`。仅 `GET /api/canvas-image-tasks/{task_id}` 查该任务，`queued/running` 等待，`succeeded` 核 `result.images/image_items`、`params`、渠道、模型及落盘。直接调用只更新服务历史，不等于画布节点已回填。若明确要求回填，按第 2 节并对照 `mergeGeneratedOutputs`、`appendOutputImages`、`addGenerationLog`，去重后保存。

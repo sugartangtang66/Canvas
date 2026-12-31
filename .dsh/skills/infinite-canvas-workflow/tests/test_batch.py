@@ -4,7 +4,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import batch
@@ -57,8 +57,54 @@ class BatchTest(unittest.TestCase):
 
     def test_block_stops_next_submission(self):
         self.adapter.side_effect = batch.BlockedError('quota')
-        self.assertEqual(self.execute(retries=2)['A1'], 'blocked')
+        self.assertEqual(self.execute(workers=1, retries=2)['A1'], 'blocked')
         self.adapter.assert_called_once()
+
+    def test_default_six_retries_fixed_interval_and_budget_survives_resume(self):
+        self.jobs = self.jobs[:1]
+        self.adapter.side_effect = batch.RetryableError()
+        with patch.object(batch, 'time') as clock:
+            clock.time.return_value = 1000
+            def advance(seconds):
+                clock.time.return_value += seconds
+            clock.sleep.side_effect = advance
+            for _ in range(2):
+                result = batch.run(self.jobs, self.root, self.adapter, approved=True)
+                self.assertEqual(result['A1'], 'failed')
+            self.assertEqual([c.args for c in clock.sleep.call_args_list], [(300,)] * 6)
+            self.assertEqual(self.adapter.call_count, 7)
+
+    def test_retry_deadline_survives_interruption_and_frees_slot(self):
+        self.adapter.side_effect = [batch.RetryableError(), b'B1', b'A1']
+        with patch.object(batch, 'time') as clock:
+            clock.time.return_value = 1000
+            clock.sleep.side_effect = InterruptedError()
+            with self.assertRaises(InterruptedError):
+                self.execute(workers=1, backoff=300)
+            self.assertEqual(self.execute(approved=False), {'A1': 'retry', 'B1': 'done'})
+            clock.time.return_value = 1100
+            clock.sleep.side_effect = lambda seconds: setattr(clock.time, 'return_value', 1100 + seconds)
+            self.assertEqual(self.execute(workers=1, backoff=300)['A1'], 'done')
+            self.assertEqual([c.args for c in clock.sleep.call_args_list], [(300,), (200,)])
+            self.assertEqual([c.args[0]['id'] for c in self.adapter.call_args_list], ['A1', 'B1', 'A1'])
+
+    def test_default_five_retry_three_while_two_still_running(self):
+        self.jobs = [dict(self.jobs[0], id=str(i), output=f'{i}.png') for i in range(5)]
+        initial = threading.Barrier(5, timeout=4)
+        recovered = threading.Barrier(5, timeout=4)
+        counts = [0] * 5
+        def work(job):
+            i = int(job['id'])
+            counts[i] += 1
+            if counts[i] == 1:
+                initial.wait()
+                if i < 3:
+                    raise batch.RetryableError()
+            recovered.wait()
+            return job['id'].encode()
+        self.adapter.side_effect = work
+        self.assertEqual(set(self.execute(backoff=0.01).values()), {'done'})
+        self.assertEqual(counts, [2, 2, 2, 1, 1])
 
     def test_retry_budget(self):
         self.jobs = self.jobs[:1]

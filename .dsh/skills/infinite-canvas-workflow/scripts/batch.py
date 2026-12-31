@@ -4,6 +4,9 @@ import hashlib
 import json
 import math
 import sqlite3
+import time
+from collections import deque
+from heapq import heappop, heappush
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from contextlib import closing
 from pathlib import Path, PureWindowsPath
@@ -11,7 +14,7 @@ from threading import Event
 
 
 class RetryableError(Exception):
-    """Provider confirmed that the request was not accepted or billed."""
+    """Confirmed transient failure, no pending result; retry is authorized."""
 
 
 class BlockedError(Exception):
@@ -53,7 +56,7 @@ def _plan(jobs, root):
 
 
 def run(jobs, root, adapter, *, approved=False, pilot_passed=False,
-        workers=1, retries=0, backoff=1, validate=None):
+        workers=5, retries=6, backoff=300, validate=None):
     """Return id -> status. Explicit approval is needed even to write a ledger."""
     if type(workers) is not int or workers < 1 or type(retries) is not int or retries < 0:
         raise ValueError('invalid workers or retries')
@@ -120,61 +123,91 @@ def run(jobs, root, adapter, *, approved=False, pilot_passed=False,
 
             for key, state in states.items():
                 save(key, state)
-            if any(s not in ('done', 'queued', 'failed') for s in states.values()):
+            if any(s not in ('done', 'queued', 'retry', 'failed') for s in states.values()):
                 return states
 
+            db.execute('CREATE TABLE IF NOT EXISTS delays(id TEXT PRIMARY KEY, failures INTEGER, due REAL)')
+            delays = {k: (n, due) for k, n, due in db.execute('SELECT id, failures, due FROM delays')}
             stop = Event()
 
             def attempt(key):
                 job, path = plan[key]
-                for n in range(retries + 1):
-                    if stop.is_set():
-                        return 'queued'
-                    try:
-                        data = adapter(copy.deepcopy(job))
-                    except RetryableError:
-                        if n == retries or stop.wait(backoff * 2**n):
-                            return 'failed'
-                        continue
-                    except BlockedError:
-                        stop.set()
-                        return 'blocked'
-                    except Exception:
-                        stop.set()
-                        return 'unknown'
-                    if not valid(job, data):
-                        stop.set()
-                        return 'invalid'
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    if path.resolve() != path:
-                        raise ValueError('output redirected during run')
-                    with path.open('xb') as out:
-                        out.write(data)
-                    if path.read_bytes() != data:
-                        raise IOError('output verification failed')
-                    hashes[key] = hashlib.sha256(data).hexdigest()
-                    return 'done'
+                if stop.is_set():
+                    return 'retry' if key in delays else 'queued'
+                try:
+                    data = adapter(copy.deepcopy(job))
+                except RetryableError:
+                    return 'retryable'
+                except BlockedError:
+                    stop.set()
+                    return 'blocked'
+                except Exception:
+                    stop.set()
+                    return 'unknown'
+                if not valid(job, data):
+                    return 'invalid'
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if path.resolve() != path:
+                    raise ValueError('output redirected during run')
+                with path.open('xb') as out:
+                    out.write(data)
+                if path.read_bytes() != data:
+                    raise IOError('output verification failed')
+                hashes[key] = hashlib.sha256(data).hexdigest()
+                return 'done'
 
             pilot = next(iter(plan.values()))[0]['sku']
-            queue = iter(k for k, (j, _) in plan.items() if states[k] != 'done'
-                         and (pilot_passed is True or j['sku'] == pilot))
+            queue, delayed = deque(), []
+            for key, (job, _) in plan.items():
+                if pilot_passed is not True and job['sku'] != pilot:
+                    continue
+                if states[key] == 'queued':
+                    queue.append(key)
+                elif states[key] == 'retry':
+                    failures, due = delays[key]
+                    if failures <= retries:
+                        heappush(delayed, (due, key))
+                    else:
+                        save(key, 'failed')
             pending = {}
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 while True:
                     while not stop.is_set() and len(pending) < workers:
-                        key = next(queue, None)
-                        if key is None:
+                        if delayed and delayed[0][0] <= time.time():
+                            _, key = heappop(delayed)
+                        elif queue:
+                            key = queue.popleft()
+                        else:
                             break
                         save(key, 'running')  # commit before any remote side effect
                         pending[pool.submit(attempt, key)] = key
+                    timeout = None
+                    if delayed and not stop.is_set() and len(pending) < workers:
+                        timeout = max(0, delayed[0][0] - time.time())
                     if not pending:
-                        break
-                    for future in wait(pending, return_when=FIRST_COMPLETED).done:
+                        if timeout is None:
+                            break
+                        time.sleep(timeout)
+                        continue
+                    for future in wait(pending, timeout=timeout, return_when=FIRST_COMPLETED).done:
                         key = pending.pop(future)
                         try:
                             result = future.result()
                         except Exception:
                             stop.set()
                             result = 'unknown'
-                        save(key, result)
+                        if result == 'retryable':
+                            failures = delays.get(key, (0, None))[0] + 1
+                            due = time.time() + backoff
+                            delays[key] = failures, due
+                            result = 'failed' if failures > retries else 'retry'
+                            # Commit the deadline and consumed budget together, across restarts.
+                            db.execute('BEGIN IMMEDIATE')
+                            db.execute('INSERT OR REPLACE INTO delays VALUES (?,?,?)', (key, failures, due))
+                            save(key, result)
+                            db.commit()
+                            if result == 'retry':
+                                heappush(delayed, (due, key))
+                        else:
+                            save(key, result)
             return states
